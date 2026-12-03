@@ -1,0 +1,80 @@
+import os
+import sys
+from dataclasses import dataclass
+
+import grpc
+
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+
+from gen import motion_api_pb2, motion_api_pb2_grpc
+
+from ..exceptions import YNXTransportError, YNXValidationError
+from ..types.common import APIResponse, StatusCode, Timestamp
+
+
+@dataclass(frozen=True)
+class PowerOnServosResponse(APIResponse):
+    pass
+
+
+@dataclass(frozen=True)
+class PowerOffServosResponse(APIResponse):
+    pass
+
+
+def _call(method_name, rpc, request, timeout):
+    if timeout is not None and (
+        isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+    ):
+        raise YNXValidationError("timeout は数値またはNoneで指定してください")
+    try:
+        return rpc(request, timeout=timeout)
+    except grpc.RpcError as exc:
+        status = exc.code()
+        raise YNXTransportError(
+            f"ServoPowerControlService.{method_name} のgRPC通信に失敗しました",
+            api_name=f"ServoPowerControlService.{method_name}",
+            grpc_status_name=status.name if status is not None else None,
+            grpc_status_code=status.value[0] if status is not None else None,
+            details=exc.details(),
+        ) from exc
+
+
+def _response_metadata(response, enum_type):
+    try:
+        name = enum_type.Name(response.status)
+    except ValueError:
+        name = f"UNKNOWN_STATUS_{response.status}"
+    timestamp = Timestamp(response.timestamp.time) if response.HasField("timestamp") else None
+    return {"status": StatusCode(response.status, name), "timestamp": timestamp}
+
+
+class ServoPowerControlAPI:
+    """コントローラーに接続されたロボットのサーボ電源を制御するAPI。"""
+
+    def __init__(self, channel):
+        self.stub = motion_api_pb2_grpc.ServoPowerControlServiceStub(channel)
+
+    def power_on_servos(self, timeout: float | None = None) -> PowerOnServosResponse:
+        """サーボ電源を有効化する。条件が満たされない場合は応答にエラーが返る。"""
+        response = _call(
+            "PowerOnServos",
+            self.stub.PowerOnServos,
+            motion_api_pb2.PowerOnServosRequest(),
+            timeout,
+        )
+        return PowerOnServosResponse(
+            **_response_metadata(response, motion_api_pb2.PowerOnServosResponse.Status)
+        )
+
+    def power_off_servos(self, timeout: float | None = None) -> PowerOffServosResponse:
+        """サーボ電源を無効化する。"""
+        response = _call(
+            "PowerOffServos",
+            self.stub.PowerOffServos,
+            motion_api_pb2.PowerOffServosRequest(),
+            timeout,
+        )
+        return PowerOffServosResponse(
+            **_response_metadata(response, motion_api_pb2.PowerOffServosResponse.Status)
+        )

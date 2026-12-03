@@ -1,0 +1,678 @@
+"""RealtimeMonitorService API実装。位置・トルク取得、ストリーム対応。"""
+
+import os
+import sys
+from dataclasses import dataclass
+from typing import Any, Generic, Iterator, TypeVar
+
+import grpc
+
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+
+from gen import position_types_pb2, monitor_api_pb2 as realtime_monitor_pb2, monitor_api_pb2_grpc as realtime_monitor_pb2_grpc
+
+from ..exceptions import YNXTransportError, YNXValidationError
+from ._stream_cancellation import StreamCancellation
+from ._stream_validation import validate_rate
+from ..types.common import APIResponse, StatusCode, Timestamp
+from ..types.position import (
+    AxesPos,
+    CartesianPos,
+    PosConfig,
+    PosConfigAngle180,
+    PosConfigElbow,
+    PosConfigFlip,
+    PosConfigSide,
+    PositionType,
+    PulsePos,
+    TorqueUnit,
+)
+
+
+# レスポンス型（単発 RPC）
+
+
+@dataclass(frozen=True)
+class GetPulseResponse(APIResponse):
+    """GetPulse の応答。"""
+
+    pulse_pos: PulsePos
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+@dataclass(frozen=True)
+class GetAxesPosResponse(APIResponse):
+    """GetAxesPos の応答。"""
+
+    axes_pos: AxesPos
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+@dataclass(frozen=True)
+class GetCartesianPosResponse(APIResponse):
+    """GetCartesianPos の応答。"""
+
+    cartesian_pos: CartesianPos
+    tool_no: int
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+@dataclass(frozen=True)
+class GetFeedbackPulseResponse(APIResponse):
+    """GetFeedbackPulse の応答。"""
+
+    pulse_pos: PulsePos
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+@dataclass(frozen=True)
+class GetFeedbackAxesPosResponse(APIResponse):
+    """GetFeedbackAxesPos の応答。"""
+
+    axes_pos: AxesPos
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+@dataclass(frozen=True)
+class GetFeedbackCartesianPosResponse(APIResponse):
+    """GetFeedbackCartesianPos の応答。"""
+
+    cartesian_pos: CartesianPos
+    tool_no: int
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+@dataclass(frozen=True)
+class GetFeedbackTorqueResponse(APIResponse):
+    """GetFeedbackTorque の応答。"""
+
+    trq: list[float]
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+# レスポンス型（ストリーム RPC）
+
+
+@dataclass(frozen=True)
+class GetPulseStreamResponse(APIResponse):
+    """GetPulseStream の各応答。"""
+
+    pulse_pos: PulsePos
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+@dataclass(frozen=True)
+class GetAxesPosStreamResponse(APIResponse):
+    """GetAxesPosStream の各応答。"""
+
+    axes_pos: AxesPos
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+@dataclass(frozen=True)
+class GetCartesianPosStreamResponse(APIResponse):
+    """GetCartesianPosStream の各応答。"""
+
+    cartesian_pos: CartesianPos
+    tool_no: int
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+@dataclass(frozen=True)
+class GetFeedbackPulseStreamResponse(APIResponse):
+    """GetFeedbackPulseStream の各応答。"""
+
+    pulse_pos: PulsePos
+    tool_no: int
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+@dataclass(frozen=True)
+class GetFeedbackAxesPosStreamResponse(APIResponse):
+    """GetFeedbackAxesPosStream の各応答。"""
+
+    axes_pos: AxesPos
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+@dataclass(frozen=True)
+class GetFeedbackCartesianPosStreamResponse(APIResponse):
+    """GetFeedbackCartesianPosStream の各応答。"""
+
+    cartesian_pos: CartesianPos
+    tool_no: int
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+@dataclass(frozen=True)
+class GetFeedbackTorqueStreamResponse(APIResponse):
+    """GetFeedbackTorqueStream の各応答。"""
+
+    trq: list[float]
+    status: StatusCode
+    timestamp: Timestamp | None
+
+
+# ストリーム型
+
+
+T = TypeVar("T")
+
+
+class RealtimeMonitorStream(Generic[T]):
+    """反復可能なストリーム。cancel() と with コンテキストマネージャーに対応。"""
+
+    def __init__(self, grpc_stream: Any, factory: Any, method_name: str):
+        self._grpc_stream = grpc_stream
+        self._factory = factory
+        self._method_name = method_name
+        self._cancellation = StreamCancellation()
+
+    def __iter__(self) -> Iterator[T]:
+        if self._cancellation.is_cancelled():
+            return
+        try:
+            for pb_response in self._grpc_stream:
+                if self._cancellation.is_cancelled():
+                    break
+                response = self._factory(pb_response)
+                if not self._cancellation.try_commit():
+                    break
+                yield response
+        except grpc.RpcError as exc:
+            if not (self._cancellation.is_cancelled() and exc.code() == grpc.StatusCode.CANCELLED):
+                self._raise_transport_error(exc)
+
+    def cancel(self) -> None:
+        """ストリームをキャンセルする。"""
+        if self._cancellation.try_cancel() and hasattr(self._grpc_stream, "cancel"):
+            self._grpc_stream.cancel()
+
+    def __enter__(self) -> "RealtimeMonitorStream[T]":
+        return self
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        self.cancel()
+
+    def _raise_transport_error(self, exc: grpc.RpcError) -> None:
+        status = exc.code()
+        status_name = status.name if status is not None else None
+        status_code = status.value[0] if status is not None else None
+        details = exc.details()
+        status_description = (
+            f"{status_name} ({status_code})" if status_name is not None else "不明"
+        )
+        message = (
+            f"RealtimeMonitorService.{self._method_name} の gRPC 通信に失敗しました"
+            f"（{status_description}）。"
+        )
+        if details:
+            message += f" 詳細: {details}"
+        raise YNXTransportError(
+            message,
+            api_name=f"RealtimeMonitorService.{self._method_name}",
+            grpc_status_name=status_name,
+            grpc_status_code=status_code,
+            details=details,
+        )
+
+
+# Helper 関数
+
+
+def _status(response: Any) -> StatusCode:
+    """protobuf status を StatusCode に変換。"""
+    status = response.status
+    status_type = response.DESCRIPTOR.enum_types_by_name["Status"]
+    value = status_type.values_by_number.get(status)
+    name = value.name if value is not None else f"UNKNOWN_STATUS_{status}"
+    return StatusCode(code=status, name=name)
+
+
+def _timestamp(response: Any) -> Timestamp | None:
+    """protobuf Timestamp を Timestamp に変換。未設定なら None。"""
+    if not response.HasField("timestamp"):
+        return None
+    return Timestamp(time=response.timestamp.time)
+
+
+def _to_enum(enum_type: type, value: int) -> Any:
+    """値を enum に変換。未知値は int で返す。"""
+    try:
+        return enum_type(value)
+    except ValueError:
+        return value
+
+
+def _flatten_frame(pb_frame: Any) -> list[float]:
+    """protobuf Frame を [x, y, z, rx, ry, rz] に平坦化。"""
+    if not pb_frame:
+        return [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    point = pb_frame.point
+    orient = pb_frame.orient
+    return [point.x, point.y, point.z, orient.rx, orient.ry, orient.rz]
+
+
+def _to_pos_config(pb_pos_config: Any) -> PosConfig:
+    """protobuf PosConfig を公開型に変換。"""
+    return PosConfig(
+        side=_to_enum(PosConfigSide, pb_pos_config.side),
+        elbow=_to_enum(PosConfigElbow, pb_pos_config.elbow),
+        flip=_to_enum(PosConfigFlip, pb_pos_config.flip),
+        r180=_to_enum(PosConfigAngle180, pb_pos_config.r180),
+        t180=_to_enum(PosConfigAngle180, pb_pos_config.t180),
+        s180=_to_enum(PosConfigAngle180, pb_pos_config.s180),
+        ex1=pb_pos_config.ex1,
+        ex2=pb_pos_config.ex2,
+    )
+
+
+def _to_cartesian_pos(pb_cartesian_pos: Any) -> CartesianPos:
+    """protobuf CartesianPos を公開型に変換。"""
+    return CartesianPos(
+        pos=_flatten_frame(pb_cartesian_pos.pos),
+        aux=pb_cartesian_pos.aux,
+        pos_config=_to_pos_config(pb_cartesian_pos.pos_config),
+    )
+
+
+def _validate_timeout(timeout: float | None) -> None:
+    """timeout の型をチェック。"""
+    if timeout is not None and (
+        isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+    ):
+        raise YNXValidationError("timeout は数値または None で指定してください")
+
+
+def _validate_pos_type(pos_type: PositionType | int) -> None:
+    """pos_type をチェック。Enum 値のみ受け入れ。"""
+    if isinstance(pos_type, bool):
+        raise YNXValidationError("pos_type は PositionType の値である必要があります")
+    if isinstance(pos_type, int):
+        try:
+            PositionType(pos_type)
+        except ValueError:
+            raise YNXValidationError(
+                f"pos_type は PositionType の値である必要があります。受け取った値: {pos_type}"
+            )
+    elif not isinstance(pos_type, PositionType):
+        raise YNXValidationError("pos_type は PositionType の値である必要があります")
+
+
+def _validate_frame_aux_no(pos_type: PositionType | int, frame_aux_no: int | None) -> None:
+    if pos_type in (PositionType.USER, PositionType.TOOL) and frame_aux_no is None:
+        raise YNXValidationError("USERまたはTOOLの座標では frame_aux_no を指定してください")
+
+
+def _validate_unit_type(unit_type: TorqueUnit | int) -> None:
+    """unit_type をチェック。Enum 値のみ受け入れ。"""
+    if isinstance(unit_type, bool):
+        raise YNXValidationError("unit_type は TorqueUnit の値である必要があります")
+    if isinstance(unit_type, int):
+        try:
+            TorqueUnit(unit_type)
+        except ValueError:
+            raise YNXValidationError(
+                f"unit_type は TorqueUnit の値である必要があります。受け取った値: {unit_type}"
+            )
+    elif not isinstance(unit_type, TorqueUnit):
+        raise YNXValidationError("unit_type は TorqueUnit の値である必要があります")
+
+
+def _call_rpc(
+    method_name: str, rpc: Any, request: Any, timeout: float | None
+) -> Any:
+    """gRPC RPC を呼び出し。エラーを YNXTransportError に変換。"""
+    try:
+        return rpc(request, timeout=timeout)
+    except grpc.RpcError as exc:
+        status = exc.code()
+        status_name = status.name if status is not None else None
+        status_code = status.value[0] if status is not None else None
+        details = exc.details()
+        status_description = (
+            f"{status_name} ({status_code})" if status_name is not None else "不明"
+        )
+        message = (
+            f"RealtimeMonitorService.{method_name} の gRPC 通信に失敗しました"
+            f"（{status_description}）。"
+        )
+        if details:
+            message += f" 詳細: {details}"
+        raise YNXTransportError(
+            message,
+            api_name=f"RealtimeMonitorService.{method_name}",
+            grpc_status_name=status_name,
+            grpc_status_code=status_code,
+            details=details,
+        )
+
+
+class RealtimeMonitorAPI:
+    """位置とトルクの単発取得および連続取得を行うAPI。
+
+    指令はモーターへの入力、フィードバックはモーターからの出力を表す。
+    軸位置の単位は軸に応じて度またはmm。
+    """
+
+    def __init__(self, channel: grpc.Channel):
+        self._stub = realtime_monitor_pb2_grpc.RealtimeMonitorServiceStub(channel)
+
+    # 単発 RPC
+
+    def get_pulse(
+        self, group_no: int, timeout: float | None = None
+    ) -> GetPulseResponse:
+        """GetPulse: パルス座標を取得。"""
+        _validate_timeout(timeout)
+        request = realtime_monitor_pb2.GetPulseRequest(group_no=group_no)
+        response = _call_rpc("GetPulse", self._stub.GetPulse, request, timeout)
+        return GetPulseResponse(
+            pulse_pos=PulsePos(pos=list(response.pulse_pos.pos)),
+            status=_status(response),
+            timestamp=_timestamp(response),
+        )
+
+    def get_axes_pos(
+        self, group_no: int, timeout: float | None = None
+    ) -> GetAxesPosResponse:
+        """GetAxesPos: 軸角度座標を取得。"""
+        _validate_timeout(timeout)
+        request = realtime_monitor_pb2.GetAxesPosRequest(group_no=group_no)
+        response = _call_rpc("GetAxesPos", self._stub.GetAxesPos, request, timeout)
+        return GetAxesPosResponse(
+            axes_pos=AxesPos(pos=list(response.axes_pos.pos)),
+            status=_status(response),
+            timestamp=_timestamp(response),
+        )
+
+    def get_cartesian_pos(
+        self,
+        group_no: int,
+        tool_no: int,
+        pos_type: PositionType | int,
+        frame_aux_no: int | None = None,
+        timeout: float | None = None,
+    ) -> GetCartesianPosResponse:
+        """GetCartesianPos: 直交座標を取得。"""
+        _validate_timeout(timeout)
+        _validate_pos_type(pos_type)
+        _validate_frame_aux_no(pos_type, frame_aux_no)
+        request = realtime_monitor_pb2.GetCartesianPosRequest(
+            group_no=group_no, tool_no=tool_no, pos_type=int(pos_type)
+        )
+        if frame_aux_no is not None:
+            request.frame_aux_no = frame_aux_no
+        response = _call_rpc(
+            "GetCartesianPos", self._stub.GetCartesianPos, request, timeout
+        )
+        return GetCartesianPosResponse(
+            cartesian_pos=_to_cartesian_pos(response.cartesian_pos),
+            tool_no=response.tool_no,
+            status=_status(response),
+            timestamp=_timestamp(response),
+        )
+
+    def get_feedback_pulse(
+        self, group_no: int, timeout: float | None = None
+    ) -> GetFeedbackPulseResponse:
+        """GetFeedbackPulse: フィードバック パルス座標を取得。"""
+        _validate_timeout(timeout)
+        request = realtime_monitor_pb2.GetFeedbackPulseRequest(group_no=group_no)
+        response = _call_rpc(
+            "GetFeedbackPulse", self._stub.GetFeedbackPulse, request, timeout
+        )
+        return GetFeedbackPulseResponse(
+            pulse_pos=PulsePos(pos=list(response.pulse_pos.pos)),
+            status=_status(response),
+            timestamp=_timestamp(response),
+        )
+
+    def get_feedback_axes_pos(
+        self, group_no: int, timeout: float | None = None
+    ) -> GetFeedbackAxesPosResponse:
+        """GetFeedbackAxesPos: フィードバック 軸角度座標を取得。"""
+        _validate_timeout(timeout)
+        request = realtime_monitor_pb2.GetFeedbackAxesPosRequest(group_no=group_no)
+        response = _call_rpc(
+            "GetFeedbackAxesPos", self._stub.GetFeedbackAxesPos, request, timeout
+        )
+        return GetFeedbackAxesPosResponse(
+            axes_pos=AxesPos(pos=list(response.axes_pos.pos)),
+            status=_status(response),
+            timestamp=_timestamp(response),
+        )
+
+    def get_feedback_cartesian_pos(
+        self,
+        group_no: int,
+        tool_no: int,
+        pos_type: PositionType | int,
+        frame_aux_no: int | None = None,
+        timeout: float | None = None,
+    ) -> GetFeedbackCartesianPosResponse:
+        """GetFeedbackCartesianPos: フィードバック 直交座標を取得。"""
+        _validate_timeout(timeout)
+        _validate_pos_type(pos_type)
+        _validate_frame_aux_no(pos_type, frame_aux_no)
+        request = realtime_monitor_pb2.GetFeedbackCartesianPosRequest(
+            group_no=group_no, tool_no=tool_no, pos_type=int(pos_type)
+        )
+        if frame_aux_no is not None:
+            request.frame_aux_no = frame_aux_no
+        response = _call_rpc(
+            "GetFeedbackCartesianPos",
+            self._stub.GetFeedbackCartesianPos,
+            request,
+            timeout,
+        )
+        return GetFeedbackCartesianPosResponse(
+            cartesian_pos=_to_cartesian_pos(response.cartesian_pos),
+            tool_no=response.tool_no,
+            status=_status(response),
+            timestamp=_timestamp(response),
+        )
+
+    def get_feedback_torque(
+        self,
+        group_no: int,
+        unit_type: TorqueUnit | int,
+        timeout: float | None = None,
+    ) -> GetFeedbackTorqueResponse:
+        """GetFeedbackTorque: トルクフィードバックを取得。"""
+        _validate_timeout(timeout)
+        _validate_unit_type(unit_type)
+        request = realtime_monitor_pb2.GetFeedbackTorqueRequest(
+            group_no=group_no, unit_type=int(unit_type)
+        )
+        response = _call_rpc(
+            "GetFeedbackTorque", self._stub.GetFeedbackTorque, request, timeout
+        )
+        return GetFeedbackTorqueResponse(
+            trq=list(response.trq),
+            status=_status(response),
+            timestamp=_timestamp(response),
+        )
+
+    # ストリーム RPC
+
+    def get_pulse_stream(
+        self, group_no: int, rate: int | float, timeout: float | None = None
+    ) -> RealtimeMonitorStream[GetPulseStreamResponse]:
+        """GetPulseStream: パルス座標ストリームを取得。"""
+        _validate_timeout(timeout)
+        validate_rate(rate)
+        request = realtime_monitor_pb2.GetPulseStreamRequest(
+            group_no=group_no, rate=rate
+        )
+
+        def factory(pb_response):
+            return GetPulseStreamResponse(
+                pulse_pos=PulsePos(pos=list(pb_response.pulse_pos.pos)),
+                status=_status(pb_response),
+                timestamp=_timestamp(pb_response),
+            )
+
+        grpc_stream = _call_rpc("GetPulseStream", self._stub.GetPulseStream, request, timeout)
+        return RealtimeMonitorStream(grpc_stream, factory, "GetPulseStream")
+
+    def get_axes_pos_stream(
+        self, group_no: int, rate: int | float, timeout: float | None = None
+    ) -> RealtimeMonitorStream[GetAxesPosStreamResponse]:
+        """GetAxesPosStream: 軸角度座標ストリームを取得。"""
+        _validate_timeout(timeout)
+        validate_rate(rate)
+        request = realtime_monitor_pb2.GetAxesPosStreamRequest(
+            group_no=group_no, rate=rate
+        )
+
+        def factory(pb_response):
+            return GetAxesPosStreamResponse(
+                axes_pos=AxesPos(pos=list(pb_response.axes_pos.pos)),
+                status=_status(pb_response),
+                timestamp=_timestamp(pb_response),
+            )
+
+        grpc_stream = _call_rpc("GetAxesPosStream", self._stub.GetAxesPosStream, request, timeout)
+        return RealtimeMonitorStream(grpc_stream, factory, "GetAxesPosStream")
+
+    def get_cartesian_pos_stream(
+        self,
+        group_no: int,
+        tool_no: int,
+        pos_type: PositionType | int,
+        rate: int | float,
+        frame_aux_no: int | None = None,
+        timeout: float | None = None,
+    ) -> RealtimeMonitorStream[GetCartesianPosStreamResponse]:
+        """GetCartesianPosStream: 直交座標ストリームを取得。"""
+        _validate_timeout(timeout)
+        _validate_pos_type(pos_type)
+        _validate_frame_aux_no(pos_type, frame_aux_no)
+        validate_rate(rate)
+        request = realtime_monitor_pb2.GetCartesianPosStreamRequest(
+            group_no=group_no, tool_no=tool_no, pos_type=int(pos_type), rate=rate
+        )
+        if frame_aux_no is not None:
+            request.frame_aux_no = frame_aux_no
+
+        def factory(pb_response):
+            return GetCartesianPosStreamResponse(
+                cartesian_pos=_to_cartesian_pos(pb_response.cartesian_pos),
+                tool_no=pb_response.tool_no,
+                status=_status(pb_response),
+                timestamp=_timestamp(pb_response),
+            )
+
+        grpc_stream = _call_rpc("GetCartesianPosStream", self._stub.GetCartesianPosStream, request, timeout)
+        return RealtimeMonitorStream(grpc_stream, factory, "GetCartesianPosStream")
+
+    def get_feedback_pulse_stream(
+        self, group_no: int, rate: int | float, timeout: float | None = None
+    ) -> RealtimeMonitorStream[GetFeedbackPulseStreamResponse]:
+        """GetFeedbackPulseStream: フィードバック パルス座標ストリームを取得。"""
+        _validate_timeout(timeout)
+        validate_rate(rate)
+        request = realtime_monitor_pb2.GetFeedbackPulseStreamRequest(
+            group_no=group_no, rate=rate
+        )
+
+        def factory(pb_response):
+            return GetFeedbackPulseStreamResponse(
+                pulse_pos=PulsePos(pos=list(pb_response.pulse_pos.pos)),
+                tool_no=pb_response.tool_no,
+                status=_status(pb_response),
+                timestamp=_timestamp(pb_response),
+            )
+
+        grpc_stream = _call_rpc("GetFeedbackPulseStream", self._stub.GetFeedbackPulseStream, request, timeout)
+        return RealtimeMonitorStream(grpc_stream, factory, "GetFeedbackPulseStream")
+
+    def get_feedback_axes_pos_stream(
+        self, group_no: int, rate: int | float, timeout: float | None = None
+    ) -> RealtimeMonitorStream[GetFeedbackAxesPosStreamResponse]:
+        """GetFeedbackAxesPosStream: フィードバック 軸角度座標ストリームを取得。"""
+        _validate_timeout(timeout)
+        validate_rate(rate)
+        request = realtime_monitor_pb2.GetFeedbackAxesPosStreamRequest(
+            group_no=group_no, rate=rate
+        )
+
+        def factory(pb_response):
+            return GetFeedbackAxesPosStreamResponse(
+                axes_pos=AxesPos(pos=list(pb_response.axes_pos.pos)),
+                status=_status(pb_response),
+                timestamp=_timestamp(pb_response),
+            )
+
+        grpc_stream = _call_rpc("GetFeedbackAxesPosStream", self._stub.GetFeedbackAxesPosStream, request, timeout)
+        return RealtimeMonitorStream(grpc_stream, factory, "GetFeedbackAxesPosStream")
+
+    def get_feedback_cartesian_pos_stream(
+        self,
+        group_no: int,
+        tool_no: int,
+        pos_type: PositionType | int,
+        rate: int | float,
+        frame_aux_no: int | None = None,
+        timeout: float | None = None,
+    ) -> RealtimeMonitorStream[GetFeedbackCartesianPosStreamResponse]:
+        """GetFeedbackCartesianPosStream: フィードバック 直交座標ストリームを取得。"""
+        _validate_timeout(timeout)
+        _validate_pos_type(pos_type)
+        _validate_frame_aux_no(pos_type, frame_aux_no)
+        validate_rate(rate)
+        request = realtime_monitor_pb2.GetFeedbackCartesianPosStreamRequest(
+            group_no=group_no, tool_no=tool_no, pos_type=int(pos_type), rate=rate
+        )
+        if frame_aux_no is not None:
+            request.frame_aux_no = frame_aux_no
+
+        def factory(pb_response):
+            return GetFeedbackCartesianPosStreamResponse(
+                cartesian_pos=_to_cartesian_pos(pb_response.cartesian_pos),
+                tool_no=pb_response.tool_no,
+                status=_status(pb_response),
+                timestamp=_timestamp(pb_response),
+            )
+
+        grpc_stream = _call_rpc("GetFeedbackCartesianPosStream", self._stub.GetFeedbackCartesianPosStream, request, timeout)
+        return RealtimeMonitorStream(grpc_stream, factory, "GetFeedbackCartesianPosStream")
+
+    def get_feedback_torque_stream(
+        self,
+        group_no: int,
+        unit_type: TorqueUnit | int,
+        rate: int | float,
+        timeout: float | None = None,
+    ) -> RealtimeMonitorStream[GetFeedbackTorqueStreamResponse]:
+        """GetFeedbackTorqueStream: トルクフィードバック ストリームを取得。"""
+        _validate_timeout(timeout)
+        _validate_unit_type(unit_type)
+        validate_rate(rate)
+        request = realtime_monitor_pb2.GetFeedbackTorqueStreamRequest(
+            group_no=group_no, unit_type=int(unit_type), rate=rate
+        )
+
+        def factory(pb_response):
+            return GetFeedbackTorqueStreamResponse(
+                trq=list(pb_response.trq),
+                status=_status(pb_response),
+                timestamp=_timestamp(pb_response),
+            )
+
+        grpc_stream = _call_rpc("GetFeedbackTorqueStream", self._stub.GetFeedbackTorqueStream, request, timeout)
+        return RealtimeMonitorStream(grpc_stream, factory, "GetFeedbackTorqueStream")

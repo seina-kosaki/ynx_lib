@@ -33,6 +33,7 @@ import yaml
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__))))
 from client.rcs_client import BlendingControl, CartesianPos, PosType, RCSClient, SpeedAttr
+from client.io_service import IOWrite
 from logger_setup import get_logger, log_exception
 from rc_variable import RegisteredValue, RobotVariables
 
@@ -139,7 +140,7 @@ class RobotVariableSync:
             else:
                 value = 1
             # print(f"index : {index}, value : {value}")
-            status = self.io_client.set_io_status(index, value)
+            status = self.io_client.set_io_status([IOWrite(index, value)]).status.name
             # print(f'set_io_status : {status}')
         else:
             raise TypeError(f"{name} の型 {var_type} は送信に対応していません")
@@ -238,7 +239,8 @@ class RobotVariableSync:
             return pos
 
         elif var_type == "IN":
-            status, value = self.io_client.get_io_status(index)
+            response = self.io_client.get_io_status([index])
+            value = response.values[0]
 
             return value
 
@@ -667,7 +669,9 @@ class JobManegar:
         Raises:
             RuntimeError: 初期化失敗時、または重故障（0000〜0999）が検出された場合。
         """
-        status, errors, alarms = self.alarm_client.get_alarm_error()
+        alarm_response = self.alarm_client.get_alarm_error()
+        errors = alarm_response.errors
+        alarms = alarm_response.alarms
 
         # エラーがある場合は例外を投げて終了
         if errors:
@@ -678,8 +682,8 @@ class JobManegar:
             return False, "", ""
 
         for alarm in alarms:
-            code_str: str = str(alarm.get("code", "0000"))
-            message: str = str(alarm.get("message", ""))
+            code_str = str(alarm.code)
+            message = alarm.message
 
             logger.error("code=%s", code_str)
             logger.error("message=%s", message)
@@ -700,11 +704,11 @@ class JobManegar:
                 time.sleep(1)  # 少し待って再取得
 
                 # アラームが消えたか再確認するため最新の状態を取得
-                _, _, updated_alarms = self.alarm_client.get_alarm_error()
+                updated_alarms = self.alarm_client.get_alarm_error().alarms
 
                 # 該当コードのアラームがまだ残っているか判定
                 still_exists: bool = any(
-                    str(a.get("code", "")) == code_str for a in updated_alarms
+                    str(item.code) == code_str for item in updated_alarms
                 )
                 if still_exists:
                     return True, code_str, message
@@ -721,7 +725,7 @@ class JobManegar:
         start_time = time.perf_counter()
 
         while True:
-            status, remote, mode = self.mode_client.get_mode()
+            remote = self.mode_client.get_mode().remote
             if remote == 1:
                 status = self.servo_power_client.power_on_servos()
 
@@ -755,7 +759,7 @@ class JobManegar:
         self.wait_job_end()
 
         logger.info('start_job: %s', job_name)
-        status = self.job_client.start_job(job_name)
+        status = self.job_client.start_job(job_name).status.name
         if status != 'STATUS_SUCCESS':
             logger.info('start_job: %s : %s : ', status, job_name)
         self.start_time = time.perf_counter()
@@ -780,7 +784,7 @@ class JobManegar:
                 break
             time.sleep(0.05)
 
-        status = self.job_client.wait_for_job_end(task_no)
+        status = self.job_client.wait_for_job_end(task_no).status.name
         # print(status)
 
         if status == 'STATUS_SERVO_OFF_STATUS':

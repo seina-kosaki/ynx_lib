@@ -1,0 +1,581 @@
+# YNX Pythonライブラリ仕様
+
+## 目的
+
+YNXコントローラーを操作するPythonライブラリ `ynx_lib` をwheelとして配布する。
+メーカーが提供するgRPC stubで定義されたすべてのRPCを、利用しやすいPython型で公開する。
+
+対象範囲:
+
+- フロントエンド: No
+- バックエンド/API: 独立HTTPサーバー/APIはNo。PythonパッケージAPIはYes（Python）
+- AI開発: No（学習・評価・推論はいずれも対象外）
+
+## パッケージ要件
+
+- 配布形式: wheel
+- 配布名: `ynx_lib`
+- Python import名: `ynx_lib`
+- 対応Python: 3.10〜3.12
+- 開発時の確認済み依存: `grpcio==1.46.0`、`grpcio-tools==1.46.0`
+- 利用時に必要なgRPC・protobufバージョン: 実装時の互換性検証後に確定する
+- 型情報: wheelに `py.typed` と対応する `.pyi` を含める
+- バージョン方式: セマンティックバージョニング
+- TLS: 初期版では利用しない
+
+`grpcio-tools`はstub再生成や開発時にのみ使用し、利用者の実行環境には必須として含めない。
+
+## 接続仕様
+
+接続先は固定し、利用者のコンストラクター引数で変更しない。
+
+- ホスト: `192.168.1.253`
+- ポート: `50300`
+- アドレス: `192.168.1.253:50300`
+
+```python
+from ynx_lib import RCSClient
+
+client = RCSClient()
+```
+
+接続確立、切断、gRPC通信失敗、タイムアウトはライブラリが処理する。
+今回の`RCSClient`統合における接続待ち時間、解放方法、サービス属性および受け入れ条件は[Python API共通契約](./contracts/ynx-lib-api.md#今回のrcsclient統合)に従う。
+各RPCは任意の呼び出しtimeoutを受け付ける。既定値は無制限とする。
+
+コントローラーAPI固有の待ち時間は、gRPC通信timeoutとは別に扱う。
+
+## 制御コンテキスト
+
+制御グループ、ツール、補助座標フレームは共通コンテキストで扱う。
+
+- `group_no`: 制御グループ番号
+- `tool_no`: ツール番号
+- `frame_aux_no`: 補助座標フレーム番号
+
+クライアント初期化時にツール番号、補助座標フレーム、制御グループ番号などの任意引数を設定しない。
+これらは対応するメソッドの仕様に応じて必須またはoptionalの引数として指定する。
+
+```python
+position = client.monitor.get_cartesian_pos(
+   group_no=0,
+   tool_no=2,
+   pos_type=PositionType.BASE,
+)
+```
+
+呼び出し時に任意引数が省略された場合は、そのAPIの既定値またはメーカーの既定値を使用する。
+必須引数が省略された場合は推測せず検証エラーを送出する。
+複数ツールはメソッド引数または操作ごとの値で切り替える。
+複数コントローラーは接続先ごとに`RCSClient`インスタンスを作成する。
+
+## 公開API構造
+
+パッケージは低レベルサービス層とワークフロー層を併設する。ワークフローは後続工程で提供する。
+
+```python
+client.variables.get_byte_variable(no=1)
+client.jobs.start_job("MAIN_JOB")
+client.motion.start_motion()
+```
+
+後続工程のワークフローの利用イメージ:
+
+```python
+client.workflows.jobs.start_and_wait("MAIN_JOB")
+client.workflows.motion.move_linear(
+    position=CartesianPosition(...),
+    speed=100,
+)
+```
+
+利用者向けの主要属性は次とする。
+
+| 属性 | 対象 |
+|---|---|
+| `alarms` | アラームとエラー |
+| `variables` | 全変数型の読み書きとストリーム |
+| `jobs` | ジョブ制御 |
+| `monitor` | 現在値とフィードバック値 |
+| `mode` | 動作モードとセキュリティモード |
+| `motion` | モーション開始・停止・中止 |
+| `servo` | サーボ電源 |
+| `target` | モーションターゲット |
+| `increment` | 増分移動 |
+| `io` | 入出力 |
+| `files` | ファイル、工具、座標系、干渉エリア |
+| `events` | イベント |
+| `system` | システム情報 |
+| `workflows.jobs` | ジョブの組み合わせ処理 |
+| `workflows.motion` | モーションの組み合わせ処理 |
+| `workflows.variables` | 型付き変数の読み書き |
+
+ルートモジュールからは、よく使う型とクライアントを公開する。
+
+```python
+from ynx_lib import (
+    RCSClient,
+    CartesianPosition,
+    PulsePosition,
+    TypedVariable,
+)
+```
+
+## メーカーRPCの公開範囲
+
+`src/gen`に存在するすべてのRPCを低レベルサービスへ公開する。
+これは全体目標であり、今回の対象範囲と延期事項は各サービス契約および[Python API共通契約](./contracts/ynx-lib-api.md)に従う。
+
+### サービス別仕様書
+
+各サービスの必須引数、optional引数、レスポンス、status、ストリーム仕様は、対応する契約書で個別に定める。
+サービスの実装は、対象サービスの全RPCについて契約書の内容が確定した後に開始する。
+
+| サービス | 契約書 |
+|---|---|
+| AlarmControl | [Alarm API契約](./contracts/ynx-alarm-api.md) |
+| IO | [IO API契約](./contracts/ynx-io-api.md) |
+| JobControl | [JobControl API契約](./contracts/ynx-job-api.md) |
+| Mode | [Mode API契約](./contracts/ynx-mode-api.md) |
+| RealtimeMonitor | [Monitor API契約](./contracts/ynx-monitor-api.md) |
+| MotionControl | [MotionControl API契約](./contracts/ynx-motion-control-api.md) |
+| ServoPowerControl | [ServoPowerControl API契約](./contracts/ynx-servo-power-control-api.md) |
+| IncrementMove | [IncrementMove API契約](./contracts/ynx-increment-move-api.md) |
+| TargetControl | [TargetControl API契約](./contracts/ynx-target-control-api.md) |
+| Variable | [Variable API契約](./contracts/ynx-variable-api.md) |
+| FileAccess | [File API契約](./contracts/ynx-file-api.md) |
+| SystemInfo | [SystemInfo API契約](./contracts/ynx-system-api.md) |
+| Event | [Event API契約](./contracts/ynx-event-api.md) |
+
+今回の対象は実装済み11サービスの`RCSClient`への統合と、[Monitor契約](./contracts/ynx-monitor-api.md)に定める入力条件の変更とする。旧クライアントとの互換性は不要とする。対象属性、見送り対象および受け入れ条件は[Python API共通契約](./contracts/ynx-lib-api.md#今回のrcsclient統合)に従う。
+
+FileAccess低レイヤー、ワークフロー、wheel、ルートexportおよび型情報の整備は後続工程に行う。パッケージ全体としての公開・配布目標は維持する。
+
+## サービス実装工程（共通規約）
+
+サービスはサービス単位で仕様を確定し、順次実装する。サービス間の固定実装順は定めない。
+
+1. **根拠確認と契約確定:** [リファレンスマニュアル](../HW2481228_service_markdown/リファレンスマニュアル.md)で対象サービスの該当RPCとリンク先のデータ定義を確認し、対応するprotobuf定義とgRPC stubを`src/gen/`で照合する。参照先の欠落や資料間の不一致がある場合は推測せず、契約の確定と実装を止めて確認する。
+2. **実装開始ゲート:** 当該サービスの全stub RPCについて、契約書に入出力、必須/optional、公開型、根拠のある型・範囲、出力属性、status/timestamp、受入条件が確定してから実装する。API契約とコードを変更する場合は同じ変更内で整合させる。
+3. **責務と配置:** `src/client/rcs_client.py` は接続管理とサービスAPI属性を担う。サービス実装は `src/client/services/<service>.py` に置き、AlarmControlは `alarm_control.py`、IOは `io.py` とする。`src/client/types/common.py` には複数サービスで共有する型だけを置き、サービス固有型・helper・変換はサービス実装モジュールに内包する。複数サービスで共有するドメイン型は `types/position.py` 等の型別モジュールに置く。
+4. **公開APIと型情報:** `src/gen/` の全stub RPCをサービスAPIとして公開し、protobuf型を利用者向け引数・戻り値・互換exportから露出しない。公開型・シグネチャの変更時は `py.typed`、対応する `.pyi`、ルート公開exportを同期する。ただし今回のRCSClient統合では型情報とルートexportを後続工程に行う。既に利用されている旧import経路の移動では必要最小限の互換shimを残してよいが、protobuf再exportは禁止する。非公開helperはstub・ルートexportに含めない。外部APIを変えない純粋な内部ファイル分割は契約変更を伴わない。
+5. **テストと受入ゲート:** 新規ロジックにはRPC単位のモックテストを設け、正常系、適用される範囲の境界値・範囲外、型不一致、controller status失敗、通信失敗を確認する。streamがあるRPCは反復処理、cancel()メソッド、with コンテキストマネージャー、失敗 status の yield、通信エラー時の YNXTransportError 送出を確認する。これらの単体テストはCI対象とする。実機確認は手動で安全に行い、実機操作を伴うテストを一般自動テストには含めない。契約との一致、テスト、公開型情報の同期を確認してサービスを受け入れる。ただし今回のRCSClient統合の型情報とルートexportは前述の時期に従う。
+
+## サービス別引数規約
+
+引数の必須・optionalを判断する際、全サービス共通の規則で決定してはならない。
+`src/gen`に定義された各リクエストのフィールドと、各フィールドを使用するメーカーAPIの意味を、サービスごとに確認する。
+
+- `RCSClient`のコンストラクターでは制御グループ、ツール、補助座標フレームなどの任意引数を設定しない。
+- 対応するメソッドの引数として`group_no`、`tool_no`、`frame_aux_no`を指定する。
+- 必須フィールドは必須引数とする。
+- リクエスト定義上optionalまたは省略可能なフィールドは、デフォルト値または`None`を使ってoptional引数とする。
+- 新たに定める引数順は、基本的に必須引数を前半、optional引数を後半とする。
+- 同じフィールド名でも、サービスまたはRPCごとに必須条件が異なる場合があるため個別に判定する。
+- gRPC通信timeout、JobなどのAPI固有wait時間、ストリームレート、増分移動の`sync`は、互いに別の引数として扱う。
+
+**後続工程:** 関連サービスの共通引数をメーカー資料・生成protobuf・既存契約と照合して棚卸しし、同じ引数は基本的に仕様を統一する。RPC固有の意味とメーカー上の制約差異は保持する。今回のMonitorの`rate`と`frame_aux_no`の条件は[Monitor契約](./contracts/ynx-monitor-api.md)に従う。
+
+### 入力型・範囲の検証規約
+
+クライアントは、RPC送信前に利用者入力を検証する。入力が仕様で定めた型や範囲に合わない場合、コントローラーへ送信せず、原因が分かる例外を送出する。
+
+- protobuf定義を入力フィールドの型・構造の基準とする。
+- 値の最小値、最大値、文字列長、単位、要素数、Enum候補などは、[リファレンスマニュアル](../HW2481228_service_markdown/リファレンスマニュアル.md)の該当RPCとリンク先のデータ定義を確認し、`src/gen/`の定義と照合する。
+- 参照先が欠落している場合やマニュアルと生成コードに不一致がある場合は、独自に解釈せず、契約確定と実装を止めて確認する。
+- 型、範囲、長さ、要素数、Enum値などの制約を仕様根拠なく追加しない。
+- 根拠資料に範囲制約がない場合、範囲を推測せず、確認できた型・構造だけを検証する。
+- 値の暗黙変換、丸め、切り詰め、範囲への自動補正を行わない。
+- 入力エラーは日本語で、対象引数、不適合の内容、期待する型・範囲または単位が分かるように通知する。
+- 同一の値でもRPCごとに制約が異なる場合があるため、検証は各メソッドの仕様に従う。
+
+### 制御番号の規約
+
+| 引数 | 基本規約 |
+|---|---|
+| `group_no` | 制御グループを使用するRPCでは必須またはRPC固有の既定値を採用する |
+| `tool_no` | 直交位置、ターゲット、位置変数の設定で必要なRPCでは必須、不要なRPCでは公開しない |
+| `frame_aux_no` | 補助座標フレームが必要な座標系または位置設定でoptionalまたは必須として扱う |
+
+この表は初期の分類であり、各サービス仕様書で個別の必須条件を確定する。
+直交位置のUSER座標やtool座標、P変数のUSER座標などは、RPCごとのフィールド定義を確認してから確定する。
+
+### RPCフィールド・入力制約記述規約
+
+各サービス仕様書は、実装時に次の項目を記載する。
+
+1. 対応するgRPCサービス名とRPC名。
+2. リクエストフィールド名、protobuf型、公開Python型、必須性、既定値。
+3. 利用者向けPythonメソッド名と引数。
+4. Optional引数の省略時の動作。
+5. 各入力の許容範囲、文字列長、要素数、単位、Enum値など、根拠資料で確認できた制約。
+6. 各制約の根拠となるリファレンスマニュアルの該当RPC・リンク先データ定義と、対応するprotobuf定義。
+7. 型・範囲外の入力に対する検証動作と利用者に通知するエラー内容。
+8. レスポンスの公開型、timestamp、status。
+9. コントローラーから返されたstatus失敗時の扱い。
+10. ストリーミングRPCのレート、終了条件、キャンセル方法。
+11. 必要なdataclass、Enum、レスポンス型。
+12. 受け入れ条件。少なくとも正常境界値、境界外の代表例、型不一致を含める。
+
+サービス仕様書では、protobufメッセージを利用者向けの入力・出力として直接公開しない。
+protobuf固有のフィールド名は、公開Python引数がより自然な場合のみ名称を変更する。
+
+### AlarmControl
+
+- アラーム・エラー取得
+- アラーム・エラークリア
+- アラーム設定
+
+### IO
+
+- 入出力ステータス取得
+- 入出力ステータスストリーム取得
+- 入出力ステータス設定
+
+### JobControl
+
+- ジョブ開始
+- ジョブ完了待ち
+
+### Mode
+
+- モード取得
+- セキュリティモード取得
+
+### RealtimeMonitor
+
+**単発RPC (7個):**
+- `GetPulse`: パルス座標取得
+- `GetAxesPos`: 軸角度座標取得
+- `GetCartesianPos`: 直交座標取得（pos_type必須、frame_aux_no optional）
+- `GetFeedbackPulse`: フィードバック パルス座標取得
+- `GetFeedbackAxesPos`: フィードバック 軸角度座標取得
+- `GetFeedbackCartesianPos`: フィードバック 直交座標取得（pos_type必須、frame_aux_no optional）
+- `GetFeedbackTorque`: トルクフィードバック取得
+
+**ストリーム RPC (7個):**
+- `GetPulseStream`: パルス座標ストリーム（rate必須）
+- `GetAxesPosStream`: 軸角度座標ストリーム（rate必須）
+- `GetCartesianPosStream`: 直交座標ストリーム（rate必須、pos_type必須、frame_aux_no optional）
+- `GetFeedbackPulseStream`: フィードバック パルス座標ストリーム（rate必須）
+- `GetFeedbackAxesPosStream`: フィードバック 軸角度座標ストリーム（rate必須）
+- `GetFeedbackCartesianPosStream`: フィードバック 直交座標ストリーム（rate必須、pos_type必須、frame_aux_no optional）
+- `GetFeedbackTorqueStream`: トルクフィードバック ストリーム（rate必須、unit_type必須）
+
+**共通引数:**
+- `rate`: ストリーム周期。単位Hz、最大250Hz。ストリームRPCで必須。
+- `pos_type`: 直交座標系の種類（PositionType enum）。GetCartesianPos系で必須。
+- `unit_type`: トルク単位（TorqueUnit enum）。GetFeedbackTorque系で必須。
+- `frame_aux_no`: Frame補助番号（int）。USER/TOOLでは必須、それ以外では省略可能。指定値は座標系にかかわらず送信する。
+
+### Motion
+
+- サーボON/OFF
+- モーション開始・停止・中止
+- 単一ターゲット送信
+- 複数ターゲット送信
+- ターゲットクリア
+- ターゲット受信
+- 増分移動の開始・停止・設定
+- 増分移動バッファの開始・停止・送信
+
+### Variable
+
+- BYTE、INTEGER、DOUBLE、REAL、STRING変数の取得・設定
+- 各変数ストリームの取得
+- Robot/Base/Station位置変数の取得・設定
+- 各位置変数ストリームの取得
+- 名前指定変数の取得・設定は今回対象外（[Variable API契約](./contracts/ynx-variable-api.md)参照）
+
+### FileAccess
+
+- 工具、工具中心点、工具負荷の読み取り
+- ユーザー座標フレームの読み書き
+- 干渉エリアの読み書きとクリア
+
+### SystemInfo
+
+- ファームウェアバージョン取得
+- コントローラー構成取得
+- 制御グループ特性取得
+- カレンダー取得
+- 拡張制御グループ特性取得は今回対象外（[SystemInfo API契約](./contracts/ynx-system-api.md)参照）
+
+### Event
+
+- イベント登録
+- イベントストリーム受信
+- イベントキュークリア
+
+## 公開型
+
+メーカーprotobufメッセージは公開せず、次のパッケージ独自型へ変換する。
+
+- `RCSClient`
+- `CartesianPos`
+- `PulsePos`
+- `AxesPos`
+- `PosConfig`
+- `PosConfigSide`
+- `PosConfigElbow`
+- `PosConfigFlip`
+- `PosConfigAngle180`
+- `PositionType`
+- `SpeedAttributes`
+- `TorqueUnit`
+- `BlendingControl`
+- `TypedVariable`
+- `APIResponse`
+- `StatusCode`
+- `GetAlarmErrorResponse`
+- `ClearAlarmErrorResponse`
+- `SetAlarmResponse`
+- `AlarmItem`
+- `ErrorItem`
+- `YNXClientError`
+- `YNXTransportError`
+- `YNXStatusError`
+- `YNXValidationError`
+
+応答型の共通形状、属性型および分割代入順は[実装済み低レベルサービス応答設計仕様](./low-level-response-interface-spec.md)に従う。
+
+### 位置型群
+
+**PulsePos / AxesPos:**
+- `pos` 属性は素のリスト形式（int または float）で返す。
+- 軸の順序は protobuf 定義に従う。軸名 (S/L/U/R/B/T) との対応は利用側で行う。
+
+**CartesianPos:**
+- `pos` 属性は常に6要素リスト `[x, y, z, rx, ry, rz]`で提供される。
+- 内部的には protobuf の Frame（Point + Euler）で構造化されるが、平坦化して返す。
+- `aux` は補助情報（float）。常に設定。
+- `pos_config` は位置設定。常に設定。
+
+**PosConfig:**
+- `side`, `elbow`, `flip`: 各々独立した enum。未知値は int で返す。
+- `r180`, `t180`, `s180`: 同じ値セット（UNSPECIFIED/LESS_THAN_180/GREATER_THAN_OR_EQUAL_180）の enum を共有。
+- `ex1`, `ex2`: 拡張フラグ（bool）。
+
+公開型は最初から完全ではなく、参照するメーカー定義または利用要件を実装した時点で随時追加する。
+型追加時は、実装、`.pyi`、ルート公開シンボル、対応するテストを同じ変更に含める。ただし今回のRCSClient統合の型情報とルートexportは前述の時期に従う。
+現状の型一覧を網羅した仕様として扱わず、新規RPC・データ構造・列挙の追加時に更新する.
+
+## TypedVariable
+
+`TypedVariable`は、変数種別、番号または名称、位置設定を明示する任意機能である。
+ローカルキャッシュは持たない。
+
+初回版で扱う種別は次とする。
+
+- BYTE
+- INTEGER
+- DOUBLE
+- REAL
+- STRING
+- ROBOT_POSITION
+- BASE_POSITION
+- STATION_POSITION
+- PULSE_POSITION
+- AXES_POSITION
+- IO_ADDRESS
+- NAME_RESOLVED
+
+```python
+robot_position = TypedVariable.robot_position(no=90)
+
+position = client.workflows.variables.get(
+    robot_position,
+    tool_no=2,
+)
+client.workflows.variables.set(
+    robot_position,
+    position,
+    tool_no=2,
+)
+```
+
+次の動作は含めない。
+
+- 名前から変数型を推測する
+- P変数の座標系を推測する
+- プロジェクト固有の変数レジストリを提供する
+- ローカルキャッシュとYNX側の値を同期する
+- 書き込み可否を変数名規則から自動決定する
+
+## ワークフロー
+
+ワークフローは複数の低レベルRPCを組み合わせる任意機能である。
+ワークフローを使わなくても低レベルサービスを直接利用できる。
+
+### ジョブ
+
+- ジョブ開始
+- ジョブ完了待ち
+- ジョブ開始から完了待ちまでの一連処理
+
+サーボON、モード変更、アラーム消去は暗黙に実行しない。
+
+### モーション
+
+- 関節移動ターゲット送信
+- 直線移動ターゲット送信
+- ターゲット完了待ち
+- ターゲットキュークリア
+
+モーション開始・停止・サーボ制御は明示的な低レベルまたはワークフローAPIとして公開する。
+
+### 増分移動
+
+- セッション開始
+- 増分位置送信
+- セッション停止
+- 増分移動バッファの開始・停止・送信
+
+### 変数
+
+- `TypedVariable`の単発読み取り
+- `TypedVariable`の単発書き込み
+- 型検証済みのリスト操作
+
+一括操作は変数ごとの明示的な順序で実行する。
+
+## ストリーム型仕様
+
+ストリーム RPC は反復可能なストリームオブジェクトを返す。ストリームは次の機能を備える：
+
+**インターフェース:**
+- `__iter__()`: 反復可能。各要素はストリームRPC固有のレスポンス型。
+- `cancel()`: ストリーム途中で終了。
+- `__enter__()`, `__exit__()`: with コンテキストマネージャー対応。
+
+**動作:**
+- 失敗 status（controller応答の失敗）もそのまま yield する。status で成否を判定する。
+- 通信エラー（gRPC失敗）は `YNXTransportError` で終了。
+- cancel() 呼び出しまたは反復終了後、ストリームは停止する。
+- VariableとRealtimeMonitorのcancel競合時の扱いは、それぞれの[Variable契約](./contracts/ynx-variable-api.md#ストリーム寿命)と[Monitor契約](./contracts/ynx-monitor-api.md#ストリーム-rpc仕様)に従う。
+
+**使用例:**
+
+```python
+# 反復処理
+for response in client.monitor.get_pulse_stream(group_no=1, rate=50.0):
+    print(response.pulse_pos.pos)
+    
+# with 文での自動終了
+with client.monitor.get_pulse_stream(group_no=1, rate=50.0) as stream:
+    for response in stream:
+        print(response.pulse_pos.pos)
+        if should_stop:
+            stream.cancel()
+            break
+```
+
+## 戻り値とstatus
+
+各RPCは、そのRPCの出力内容に合わせたfrozen dataclassのパッケージ独自レスポンス型を返し、`APIResponse`を継承する。
+共通属性は`status: StatusCode`と`timestamp: int | None`。RPC固有結果も同じ応答の直下に名前付き属性として公開し、分割代入順は共通メタデータに続けてRPC固有フィールド宣言順とする。RPC別の型・順序は[実装済み低レベルサービス応答設計仕様](./low-level-response-interface-spec.md)を参照する。
+`APIResponse`は共通メタデータを表す型であり、`value`で応答内容を包む汎用ラッパーとしては使わない。Variableのスカラー取得応答にある`value`は実データであり、そのまま維持する。
+
+```python
+@dataclass(frozen=True)
+class APIResponse:
+    status: StatusCode
+    timestamp: int | None
+
+
+@dataclass(frozen=True)
+class GetAlarmErrorResponse(APIResponse):
+    errors: list[ErrorItem]
+    alarms: list[AlarmItem]
+
+    def __iter__(self):
+        return iter((self.status, self.timestamp, self.errors, self.alarms))
+```
+
+応答データは、利用者が意味のある値を少ない段数で取得できる形で公開する。
+単一の論理データ（例: 直交位置）はレスポンス直下の独自型フィールドとして公開し、
+その独自型は利用に必要な軸・座標を直接公開する。
+複数の独立した結果（例: `errors`と`alarms`）はレスポンス直下の名前付きフィールドとする。
+メーカーprotobufのメッセージ階層やフィールド階層をそのまま公開型へ複製してはならない。
+
+アラーム・エラー情報は、メーカーから返された本文を独自型へ移したうえで保持する。
+
+statusの扱いは次とする。
+
+- コントローラーstatusが成功: RPC固有のレスポンス型に結果、status、timestampを含めて返す。
+- コントローラーstatusが失敗: 低レベルAPIではレスポンスのstatusとして返す。
+- 接続・通信・タイムアウト失敗: 通信例外を送出する。
+- 入力検証失敗: 検証例外を送出する。
+- ワークフローで処理継続不能: `YNXStatusError`を送出する。
+
+未知のstatusは数値とメーカーのstatus名を保持する。
+マニュアルの日本語説明はエラー例外へ含めない。
+
+## 例外
+
+公開例外は次とする。
+
+- `YNXClientError`: ライブラリ共通基底
+- `YNXTransportError`: 接続、タイムアウト、gRPC通信失敗
+- `YNXStatusError`: コントローラーstatusによる処理停止
+- `YNXValidationError`: 引数、型、範囲、必須コンテキストの検証失敗
+
+例外メッセージは日本語とする。
+例外には可能な場合、API名、status名、数値status、元の通信エラーを含める。
+
+## パッケージ構造
+
+```text
+ynx_lib/
+├── __init__.py
+├── client.py
+├── exceptions.py
+├── types/
+├── converters/
+├── services/
+├── workflows/
+└── py.typed
+```
+
+- `client.py`: 接続ライフサイクル、公開属性、既定コンテキスト
+- `types/`: 利用者向け公開型
+- `converters/`: protobufから公開型への変換
+- `services/`: メーカーRPCの薄いラッパー
+- `workflows/`: 複数RPCを組み合わせる任意機能
+- `.pyi`: 公開シグネチャと型補完
+
+protobuf型は`converters/`と内部サービス実装からのみ参照し、利用者へ再公開しない。
+
+## rc_variable.pyとrc_manager.py
+
+`rc_variable.py`は汎用ライブラリへ含めない。
+同ファイルはB/I/P/IN/OUTに限定され、変数名から型を推測し、S/Dなどの型や座標設定へ拡張しにくい。
+
+`rc_manager.py`はプロジェクト固有のラップレイヤーとして廃止し、汎用ワークフローへ分解する。
+利用側でプロジェクト固有の変数定義や制御手順が必要な場合は、利用側のパッケージでラップする。
+
+## 受け入れ条件
+
+- Python 3.10、3.11、3.12でwheelをインポートできる。
+- wheelに`py.typed`と公開モジュールに対応する`.pyi`を含める。
+- `src/gen`の全RPCを低レベルサービスから呼び出せる。
+- 接続先ホストをコンストラクター引数で変更できない。
+- 対応メソッドの任意引数は省略できる。
+- 複数ツールを呼び出しごとに切り替えられる。
+- `frame_aux_no`のみを公開する
+- timestampとstatusをレスポンスへ含める。
+- 各RPCはRPC固有レスポンス型を返し、結果を汎用`value`フィールドの内側に置かない。
+- protobufの入れ子構造を利用者向けレスポンス型へそのまま露出しない。
+- 低レベルAPIでコントローラーstatus失敗をレスポンスとして返せる。
+- 接続・タイムアウト・gRPC通信失敗を例外で通知できる。
+- アラーム・エラー本文をメーカー応答の値から変更せず返せる。
+- プロジェクト固有の変数定義、設定、ローカルキャッシュを含めない。
+- メーカーprotobuf型をルート公開しない。
+
+## 未解決事項
+
+- protobufランタイムと確認済み`grpcio==1.46.0`の互換バージョン
+- wheelの初期バージョンと配布メタデータ名
+- 各RPCの未登録または未確認status一覧
+- ストリームのキャンセル、再接続、バックプレッシャー仕様
+- 複数コントローラーインスタンス間で接続チャネルを共有するか

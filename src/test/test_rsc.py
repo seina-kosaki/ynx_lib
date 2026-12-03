@@ -34,6 +34,7 @@ from client.rcs_client import (
     TorqueUnitType,
     VariableAPI,
 )
+from client.io_service import IOWrite
 
 
 def test_alarm_api():
@@ -41,13 +42,16 @@ def test_alarm_api():
     alarm_client = AlarmControlAPI(rcs_client.channel)
 
     print("\n get_alarm_error")
-    status, errors, alarms = alarm_client.get_alarm_error()
+    alarm_response = alarm_client.get_alarm_error()
+    status = alarm_response.status.name
+    errors = alarm_response.errors
+    alarms = alarm_response.alarms
     print(f"status : {status}")
     print(f"errors : {errors}")
     print(f"alarms : {alarms}")
 
     print("\n clear_alarm_error")
-    status = alarm_client.clear_alarm_error()
+    status = alarm_client.clear_alarm_error().status.name
     print(f"status : {status}")
 
 def test_io_api():
@@ -55,20 +59,21 @@ def test_io_api():
     io_client = IOServiceAPI(rcs_client.channel)
 
     print("\n get_io_status")
-    status, value = io_client.get_io_status([10,11,12])
-    print(f"status : {status}")
-    print(f"value : {value}")
+    response = io_client.get_io_status([10, 11, 12])
+    print(f"status : {response.status.name}")
+    print(f"values : {response.values}")
 
-    print("\n get_io_status")
-    status = io_client.set_io_status(address=10010, value=0)
-    print(f"status : {status}")
+    print("\n set_io_status")
+    response = io_client.set_io_status([IOWrite(address=10010, value=0)])
+    print(f"status : {response.status.name}")
 
 def test_mode_api():
     rcs_client = RCSClient()
     mode_client = ModeGetAPI(rcs_client.channel)
 
     print("\n get_mode")
-    status, remote, mode = mode_client.get_mode()
+    response = mode_client.get_mode()
+    status, remote, mode = response.status.name, response.remote, response.mode
     print(f"status : {status}")
     print(f"remote : {remote}")
     print(f"mode : {mode}")
@@ -79,10 +84,12 @@ def test_servo_power_api():
     mode_client = ModeGetAPI(rcs_client.channel)
     servo_power_client = ServoPowerControlAPI(rcs_client.channel)
 
-    status, errors, alarms = alarm_client.get_alarm_error()
-    if errors == [] and alarms == []:
+    alarm_response = alarm_client.get_alarm_error()
+    errors = alarm_response.errors
+    alarms = alarm_response.alarms
+    if not errors and not alarms:
 
-        status, remote, mode = mode_client.get_mode()
+        remote = mode_client.get_mode().remote
         if remote == 1:
 
             print("\n power_on_servos")
@@ -178,10 +185,12 @@ def test_increment_move_api() -> None:
     servo_power_client = rcs_client.servo
     increment_client = rcs_client.increment
 
-    status, errors, alarms = alarm_client.get_alarm_error()
-    if errors == [] and alarms == []:
+    alarm_response = alarm_client.get_alarm_error()
+    errors = alarm_response.errors
+    alarms = alarm_response.alarms
+    if not errors and not alarms:
 
-        status, remote, mode = mode_client.get_mode()
+        remote = mode_client.get_mode().remote
         if remote == 1:
 
             status = servo_power_client.power_on_servos()
@@ -232,10 +241,12 @@ def test_motion_api():
     motion_control_client = MotionControlAPI(rcs_client.channel)
     target_control_client = TargetControlAPI(rcs_client.channel)
 
-    status, errors, alarms = alarm_client.get_alarm_error()
-    if errors == [] and alarms == []:
+    alarm_response = alarm_client.get_alarm_error()
+    errors = alarm_response.errors
+    alarms = alarm_response.alarms
+    if not errors and not alarms:
 
-        status, remote, mode = mode_client.get_mode()
+        remote = mode_client.get_mode().remote
         if remote == 1:
 
             print("\n power_on_servos")
