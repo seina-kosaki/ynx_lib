@@ -36,7 +36,7 @@ Requestは空であり、必須引数はない。
 
 - `status`はメーカー応答の値を`StatusCode`として公開する。
 - `timestamp`は`int | None`とし、メーカー応答に存在しない場合は`None`とする。
-- コントローラーの`status`が失敗(`UNKNOWN_ERROR`など)でも通常のレスポンスとして返す。
+- コントローラーの`status`が失敗(`STATUS_UNKNOWN_ERROR`など)でも通常のレスポンスとして返す。
   この場合も`mode`、`remote`、`security_mode`はレスポンスの値を下記の変換規則でそのまま返し、補正しない。
   成否は`status`で判断する。
 - gRPC接続・通信・タイムアウト失敗は`YNXTransportError`とする。API名は`ModeGetService.GetMode`形式で示す。
@@ -49,9 +49,9 @@ Requestは空であり、必須引数はない。
 
 | 名前 | 値 |
 |---|---:|
-| `UNSPECIFIED` | 0 |
-| `SUCCESS` | 1 |
-| `UNKNOWN_ERROR` | 2 |
+| `STATUS_UNSPECIFIED` | 0 |
+| `STATUS_SUCCESS` | 1 |
+| `STATUS_UNKNOWN_ERROR` | 2 |
 
 未知の値は`UNKNOWN_STATUS_<n>`(`<n>`は受信した数値)として公開する。
 
@@ -147,7 +147,7 @@ Requestは空であり、必須引数はない。
   - controller statusが失敗の場合に、値を補正せず返しつつ`status`が失敗であること。
   - 通信失敗で`YNXTransportError`(API名`ModeGetService.GetMode`/`ModeGetService.GetSecurityMode`)となること。
   - `timeout`の型不一致(`bool`や文字列)で`YNXValidationError`となること。
-  - `ModeType`、`SecurityModeType`、`StatusCode`の各Enum値(`UNSPECIFIED`を含む)と未知の`status`の`UNKNOWN_STATUS_<n>`。
+  - `ModeType`、`SecurityModeType`の各Enum値と、`StatusCode`の既知の番号・名称および未知の`status`の`UNKNOWN_STATUS_<n>`。
   - 未知の`mode`/`security_mode`値が素の`int`で返ること。
   - `remote`が0、1、その他の値でそのまま`int`で返ること。
   - `timestamp`がない応答で`None`となること。

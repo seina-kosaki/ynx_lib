@@ -14,7 +14,7 @@ from gen import position_types_pb2, monitor_api_pb2 as realtime_monitor_pb2, mon
 from ..exceptions import YNXTransportError, YNXValidationError
 from ._stream_cancellation import StreamCancellation
 from ._stream_validation import validate_rate
-from ..types.common import APIResponse, StatusCode, Timestamp
+from ..types.common import APIResponse, StatusCode
 from ..types.position import (
     AxesPos,
     CartesianPos,
@@ -34,67 +34,113 @@ from ..types.position import (
 
 @dataclass(frozen=True)
 class GetPulseResponse(APIResponse):
-    """GetPulse の応答。"""
+    """GetPulse応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        pulse_pos (PulsePos): パルス位置。
+    """
 
     pulse_pos: PulsePos
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 @dataclass(frozen=True)
 class GetAxesPosResponse(APIResponse):
-    """GetAxesPos の応答。"""
+    """GetAxesPos応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        axes_pos (AxesPos): 軸位置。
+    """
 
     axes_pos: AxesPos
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 @dataclass(frozen=True)
 class GetCartesianPosResponse(APIResponse):
-    """GetCartesianPos の応答。"""
+    """GetCartesianPos応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        cartesian_pos (CartesianPos): 直交位置。
+
+        tool_no (int): 応答が示すツール番号。
+    """
 
     cartesian_pos: CartesianPos
     tool_no: int
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 @dataclass(frozen=True)
 class GetFeedbackPulseResponse(APIResponse):
-    """GetFeedbackPulse の応答。"""
+    """GetFeedbackPulse応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        pulse_pos (PulsePos): フィードバックパルス位置。
+    """
 
     pulse_pos: PulsePos
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 @dataclass(frozen=True)
 class GetFeedbackAxesPosResponse(APIResponse):
-    """GetFeedbackAxesPos の応答。"""
+    """GetFeedbackAxesPos応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        axes_pos (AxesPos): フィードバック軸位置。
+    """
 
     axes_pos: AxesPos
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 @dataclass(frozen=True)
 class GetFeedbackCartesianPosResponse(APIResponse):
-    """GetFeedbackCartesianPos の応答。"""
+    """GetFeedbackCartesianPos応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        cartesian_pos (CartesianPos): フィードバック直交位置。
+
+        tool_no (int): 応答が示すツール番号。
+    """
 
     cartesian_pos: CartesianPos
     tool_no: int
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 @dataclass(frozen=True)
 class GetFeedbackTorqueResponse(APIResponse):
-    """GetFeedbackTorque の応答。"""
+    """GetFeedbackTorque応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        trq (list[float]): グループのトルク値配列。
+    """
 
     trq: list[float]
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 # レスポンス型（ストリーム RPC）
@@ -102,68 +148,116 @@ class GetFeedbackTorqueResponse(APIResponse):
 
 @dataclass(frozen=True)
 class GetPulseStreamResponse(APIResponse):
-    """GetPulseStream の各応答。"""
+    """GetPulseStreamの各応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        pulse_pos (PulsePos): パルス位置。
+    """
 
     pulse_pos: PulsePos
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 @dataclass(frozen=True)
 class GetAxesPosStreamResponse(APIResponse):
-    """GetAxesPosStream の各応答。"""
+    """GetAxesPosStreamの各応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        axes_pos (AxesPos): 軸位置。
+    """
 
     axes_pos: AxesPos
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 @dataclass(frozen=True)
 class GetCartesianPosStreamResponse(APIResponse):
-    """GetCartesianPosStream の各応答。"""
+    """GetCartesianPosStreamの各応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        cartesian_pos (CartesianPos): 直交位置。
+
+        tool_no (int): 応答が示すツール番号。
+    """
 
     cartesian_pos: CartesianPos
     tool_no: int
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 @dataclass(frozen=True)
 class GetFeedbackPulseStreamResponse(APIResponse):
-    """GetFeedbackPulseStream の各応答。"""
+    """GetFeedbackPulseStreamの各応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        pulse_pos (PulsePos): フィードバックパルス位置。
+
+        tool_no (int): 応答が示すツール番号。
+    """
 
     pulse_pos: PulsePos
     tool_no: int
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 @dataclass(frozen=True)
 class GetFeedbackAxesPosStreamResponse(APIResponse):
-    """GetFeedbackAxesPosStream の各応答。"""
+    """GetFeedbackAxesPosStreamの各応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        axes_pos (AxesPos): フィードバック軸位置。
+    """
 
     axes_pos: AxesPos
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 @dataclass(frozen=True)
 class GetFeedbackCartesianPosStreamResponse(APIResponse):
-    """GetFeedbackCartesianPosStream の各応答。"""
+    """GetFeedbackCartesianPosStreamの各応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        cartesian_pos (CartesianPos): フィードバック直交位置。
+
+        tool_no (int): 応答が示すツール番号。
+    """
 
     cartesian_pos: CartesianPos
     tool_no: int
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 @dataclass(frozen=True)
 class GetFeedbackTorqueStreamResponse(APIResponse):
-    """GetFeedbackTorqueStream の各応答。"""
+    """GetFeedbackTorqueStreamの各応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        trq (list[float]): グループのトルク値配列。
+    """
 
     trq: list[float]
-    status: StatusCode
-    timestamp: Timestamp | None
 
 
 # ストリーム型
@@ -242,11 +336,11 @@ def _status(response: Any) -> StatusCode:
     return StatusCode(code=status, name=name)
 
 
-def _timestamp(response: Any) -> Timestamp | None:
-    """protobuf Timestamp を Timestamp に変換。未設定なら None。"""
+def _timestamp(response: Any) -> int | None:
+    """protobufの時刻値を返す。未設定ならNone。"""
     if not response.HasField("timestamp"):
         return None
-    return Timestamp(time=response.timestamp.time)
+    return response.timestamp.time
 
 
 def _to_enum(enum_type: type, value: int) -> Any:
@@ -369,6 +463,11 @@ class RealtimeMonitorAPI:
     """
 
     def __init__(self, channel: grpc.Channel):
+        """APIの通信チャネルを初期化する。
+
+        Args:
+            channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
+        """
         self._stub = realtime_monitor_pb2_grpc.RealtimeMonitorServiceStub(channel)
 
     # 単発 RPC
@@ -376,7 +475,22 @@ class RealtimeMonitorAPI:
     def get_pulse(
         self, group_no: int, timeout: float | None = None
     ) -> GetPulseResponse:
-        """GetPulse: パルス座標を取得。"""
+        """GetPulse: パルス座標を取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetPulseResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                pulse_pos (PulsePos): パルス位置。
+        """
         _validate_timeout(timeout)
         request = realtime_monitor_pb2.GetPulseRequest(group_no=group_no)
         response = _call_rpc("GetPulse", self._stub.GetPulse, request, timeout)
@@ -389,7 +503,22 @@ class RealtimeMonitorAPI:
     def get_axes_pos(
         self, group_no: int, timeout: float | None = None
     ) -> GetAxesPosResponse:
-        """GetAxesPos: 軸角度座標を取得。"""
+        """GetAxesPos: 軸角度座標を取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetAxesPosResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                axes_pos (AxesPos): 軸位置。
+        """
         _validate_timeout(timeout)
         request = realtime_monitor_pb2.GetAxesPosRequest(group_no=group_no)
         response = _call_rpc("GetAxesPos", self._stub.GetAxesPos, request, timeout)
@@ -407,7 +536,30 @@ class RealtimeMonitorAPI:
         frame_aux_no: int | None = None,
         timeout: float | None = None,
     ) -> GetCartesianPosResponse:
-        """GetCartesianPos: 直交座標を取得。"""
+        """GetCartesianPos: 直交座標を取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            tool_no (int): 使用するツール番号。
+
+            pos_type (PositionType | int): 取得する座標種別。PositionTypeまたは対応する整数値。
+
+            frame_aux_no (int | None): 座標フレーム番号。USERまたはTOOLでは必須。省略時は未設定。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetCartesianPosResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                cartesian_pos (CartesianPos): 直交位置。
+
+                tool_no (int): 応答が示すツール番号。
+        """
         _validate_timeout(timeout)
         _validate_pos_type(pos_type)
         _validate_frame_aux_no(pos_type, frame_aux_no)
@@ -429,7 +581,22 @@ class RealtimeMonitorAPI:
     def get_feedback_pulse(
         self, group_no: int, timeout: float | None = None
     ) -> GetFeedbackPulseResponse:
-        """GetFeedbackPulse: フィードバック パルス座標を取得。"""
+        """GetFeedbackPulse: フィードバックパルス座標を取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetFeedbackPulseResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                pulse_pos (PulsePos): フィードバックパルス位置。
+        """
         _validate_timeout(timeout)
         request = realtime_monitor_pb2.GetFeedbackPulseRequest(group_no=group_no)
         response = _call_rpc(
@@ -444,7 +611,22 @@ class RealtimeMonitorAPI:
     def get_feedback_axes_pos(
         self, group_no: int, timeout: float | None = None
     ) -> GetFeedbackAxesPosResponse:
-        """GetFeedbackAxesPos: フィードバック 軸角度座標を取得。"""
+        """GetFeedbackAxesPos: フィードバック軸位置を取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetFeedbackAxesPosResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                axes_pos (AxesPos): フィードバック軸位置。
+        """
         _validate_timeout(timeout)
         request = realtime_monitor_pb2.GetFeedbackAxesPosRequest(group_no=group_no)
         response = _call_rpc(
@@ -464,7 +646,30 @@ class RealtimeMonitorAPI:
         frame_aux_no: int | None = None,
         timeout: float | None = None,
     ) -> GetFeedbackCartesianPosResponse:
-        """GetFeedbackCartesianPos: フィードバック 直交座標を取得。"""
+        """GetFeedbackCartesianPos: フィードバック直交位置を取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            tool_no (int): 使用するツール番号。
+
+            pos_type (PositionType | int): 取得する座標種別。PositionTypeまたは対応する整数値。
+
+            frame_aux_no (int | None): 座標フレーム番号。USERまたはTOOLでは必須。省略時は未設定。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetFeedbackCartesianPosResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                cartesian_pos (CartesianPos): フィードバック直交位置。
+
+                tool_no (int): 応答が示すツール番号。
+        """
         _validate_timeout(timeout)
         _validate_pos_type(pos_type)
         _validate_frame_aux_no(pos_type, frame_aux_no)
@@ -492,7 +697,24 @@ class RealtimeMonitorAPI:
         unit_type: TorqueUnit | int,
         timeout: float | None = None,
     ) -> GetFeedbackTorqueResponse:
-        """GetFeedbackTorque: トルクフィードバックを取得。"""
+        """GetFeedbackTorque: トルクフィードバックを取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            unit_type (TorqueUnit | int): トルクの単位。TorqueUnitまたは対応する整数値。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetFeedbackTorqueResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                trq (list[float]): グループのトルク値配列。
+        """
         _validate_timeout(timeout)
         _validate_unit_type(unit_type)
         request = realtime_monitor_pb2.GetFeedbackTorqueRequest(
@@ -512,7 +734,25 @@ class RealtimeMonitorAPI:
     def get_pulse_stream(
         self, group_no: int, rate: int | float, timeout: float | None = None
     ) -> RealtimeMonitorStream[GetPulseStreamResponse]:
-        """GetPulseStream: パルス座標ストリームを取得。"""
+        """GetPulseStream: パルス座標ストリームを取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            RealtimeMonitorStream[GetPulseStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                pulse_pos (PulsePos): パルス位置。
+        """
         _validate_timeout(timeout)
         validate_rate(rate)
         request = realtime_monitor_pb2.GetPulseStreamRequest(
@@ -532,7 +772,25 @@ class RealtimeMonitorAPI:
     def get_axes_pos_stream(
         self, group_no: int, rate: int | float, timeout: float | None = None
     ) -> RealtimeMonitorStream[GetAxesPosStreamResponse]:
-        """GetAxesPosStream: 軸角度座標ストリームを取得。"""
+        """GetAxesPosStream: 軸位置ストリームを取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            RealtimeMonitorStream[GetAxesPosStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                axes_pos (AxesPos): 軸位置。
+        """
         _validate_timeout(timeout)
         validate_rate(rate)
         request = realtime_monitor_pb2.GetAxesPosStreamRequest(
@@ -558,7 +816,33 @@ class RealtimeMonitorAPI:
         frame_aux_no: int | None = None,
         timeout: float | None = None,
     ) -> RealtimeMonitorStream[GetCartesianPosStreamResponse]:
-        """GetCartesianPosStream: 直交座標ストリームを取得。"""
+        """GetCartesianPosStream: 直交位置ストリームを取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            tool_no (int): 使用するツール番号。
+
+            pos_type (PositionType | int): 取得する座標種別。PositionTypeまたは対応する整数値。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            frame_aux_no (int | None): 座標フレーム番号。USERまたはTOOLでは必須。省略時は未設定。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            RealtimeMonitorStream[GetCartesianPosStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                cartesian_pos (CartesianPos): 直交位置。
+
+                tool_no (int): 応答が示すツール番号。
+        """
         _validate_timeout(timeout)
         _validate_pos_type(pos_type)
         _validate_frame_aux_no(pos_type, frame_aux_no)
@@ -583,7 +867,27 @@ class RealtimeMonitorAPI:
     def get_feedback_pulse_stream(
         self, group_no: int, rate: int | float, timeout: float | None = None
     ) -> RealtimeMonitorStream[GetFeedbackPulseStreamResponse]:
-        """GetFeedbackPulseStream: フィードバック パルス座標ストリームを取得。"""
+        """GetFeedbackPulseStream: フィードバックパルス位置ストリームを取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            RealtimeMonitorStream[GetFeedbackPulseStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                pulse_pos (PulsePos): フィードバックパルス位置。
+
+                tool_no (int): 応答が示すツール番号。
+        """
         _validate_timeout(timeout)
         validate_rate(rate)
         request = realtime_monitor_pb2.GetFeedbackPulseStreamRequest(
@@ -604,7 +908,25 @@ class RealtimeMonitorAPI:
     def get_feedback_axes_pos_stream(
         self, group_no: int, rate: int | float, timeout: float | None = None
     ) -> RealtimeMonitorStream[GetFeedbackAxesPosStreamResponse]:
-        """GetFeedbackAxesPosStream: フィードバック 軸角度座標ストリームを取得。"""
+        """GetFeedbackAxesPosStream: フィードバック軸位置ストリームを取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            RealtimeMonitorStream[GetFeedbackAxesPosStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                axes_pos (AxesPos): フィードバック軸位置。
+        """
         _validate_timeout(timeout)
         validate_rate(rate)
         request = realtime_monitor_pb2.GetFeedbackAxesPosStreamRequest(
@@ -630,7 +952,33 @@ class RealtimeMonitorAPI:
         frame_aux_no: int | None = None,
         timeout: float | None = None,
     ) -> RealtimeMonitorStream[GetFeedbackCartesianPosStreamResponse]:
-        """GetFeedbackCartesianPosStream: フィードバック 直交座標ストリームを取得。"""
+        """GetFeedbackCartesianPosStream: フィードバック直交位置ストリームを取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            tool_no (int): 使用するツール番号。
+
+            pos_type (PositionType | int): 取得する座標種別。PositionTypeまたは対応する整数値。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            frame_aux_no (int | None): 座標フレーム番号。USERまたはTOOLでは必須。省略時は未設定。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            RealtimeMonitorStream[GetFeedbackCartesianPosStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                cartesian_pos (CartesianPos): フィードバック直交位置。
+
+                tool_no (int): 応答が示すツール番号。
+        """
         _validate_timeout(timeout)
         _validate_pos_type(pos_type)
         _validate_frame_aux_no(pos_type, frame_aux_no)
@@ -659,7 +1007,27 @@ class RealtimeMonitorAPI:
         rate: int | float,
         timeout: float | None = None,
     ) -> RealtimeMonitorStream[GetFeedbackTorqueStreamResponse]:
-        """GetFeedbackTorqueStream: トルクフィードバック ストリームを取得。"""
+        """GetFeedbackTorqueStream: トルクフィードバックストリームを取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            unit_type (TorqueUnit | int): トルクの単位。TorqueUnitまたは対応する整数値。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            RealtimeMonitorStream[GetFeedbackTorqueStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                trq (list[float]): グループのトルク値配列。
+        """
         _validate_timeout(timeout)
         _validate_unit_type(unit_type)
         validate_rate(rate)

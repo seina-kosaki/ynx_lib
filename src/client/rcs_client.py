@@ -4,6 +4,16 @@ import grpc
 
 from .exceptions import YNXTransportError
 from .services.alarm_control import AlarmControlAPI
+from .services.increment_move import IncrementMoveAPI
+from .services.io import IOServiceAPI
+from .services.job_control import JobControlAPI
+from .services.mode_get import ModeGetAPI
+from .services.motion_control import MotionControlAPI
+from .services.realtime_monitor import RealtimeMonitorAPI
+from .services.servo_power_control import ServoPowerControlAPI
+from .services.system_info import SystemInfoAPI
+from .services.target_control import TargetControlAPI
+from .services.variable import VariableAPI
 
 
 class RCSClient:
@@ -25,16 +35,16 @@ class RCSClient:
         try:
             grpc.channel_ready_future(self.channel).result(timeout=5)
             self.alarms = AlarmControlAPI(self.channel)
-            # self.io = IOServiceAPI(self.channel)
-            # self.jobs = JobControlAPI(self.channel)
-            # self.mode = ModeGetAPI(self.channel)
-            # self.monitor = RealtimeMonitorAPI(self.channel)
-            # self.motion = MotionControlAPI(self.channel)
-            # self.servo = ServoPowerControlAPI(self.channel)
-            # self.increment = IncrementMoveAPI(self.channel)
-            # self.target = TargetControlAPI(self.channel)
-            # self.variables = VariableAPI(self.channel)
-            # self.system = SystemInfoAPI(self.channel)
+            self.io = IOServiceAPI(self.channel)
+            self.jobs = JobControlAPI(self.channel)
+            self.mode = ModeGetAPI(self.channel)
+            self.monitor = RealtimeMonitorAPI(self.channel)
+            self.motion = MotionControlAPI(self.channel)
+            self.servo = ServoPowerControlAPI(self.channel)
+            self.increment = IncrementMoveAPI(self.channel)
+            self.target = TargetControlAPI(self.channel)
+            self.variables = VariableAPI(self.channel)
+            self.system = SystemInfoAPI(self.channel)
             initialized = True
         except (grpc.FutureTimeoutError, grpc.RpcError) as exc:
             raise self._connection_error(exc) from exc

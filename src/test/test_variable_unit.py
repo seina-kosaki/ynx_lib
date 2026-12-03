@@ -8,7 +8,7 @@ import pytest
 
 from src.client.exceptions import YNXTransportError, YNXValidationError
 from src.client.services import variable
-from src.client.types.common import StatusCode, Timestamp
+from src.client.types.common import StatusCode
 from src.client.types.position import CartesianPos, PosConfig, PositionType, PulsePos
 from gen import timestamp_pb2, variable_api_pb2
 
@@ -86,7 +86,7 @@ def test_get_and_stream_all_types(api, kind, rpc_kind, value, streaming):
     assert stub.call_args.kwargs == {"timeout": 1.5}
     assert type(result) is getattr(variable, f"{rpc}Response")
     assert result.status == StatusCode(2, "STATUS_UNKNOWN_ERROR")
-    assert result.timestamp == Timestamp(123)
+    assert result.timestamp == 123
     if value is not None:
         assert result.value == value
     else:
@@ -116,7 +116,7 @@ def test_set_all_types(api, cartesian, kind, rpc_kind, value):
     assert type(request) is getattr(variable_api_pb2, f"{rpc}Request") and request.no == 3
     assert stub.call_args.kwargs == {"timeout": 2}
     assert type(result) is getattr(variable, f"{rpc}Response")
-    assert result.status == StatusCode(1, "STATUS_SUCCESS") and result.timestamp == Timestamp(123)
+    assert result.status == StatusCode(1, "STATUS_SUCCESS") and result.timestamp == 123
     if value is not None:
         assert request.value == value
     elif kind == "robot_pos":

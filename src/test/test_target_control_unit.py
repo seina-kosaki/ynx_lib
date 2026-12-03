@@ -17,7 +17,7 @@ from src.client.services.target_control import (
     SendLinearMotionTargetResponse,
     TargetControlAPI,
 )
-from src.client.types.common import StatusCode, Timestamp
+from src.client.types.common import StatusCode
 from src.client.types.position import AxesPos, CartesianPos, PosConfig, PositionType, PulsePos
 from gen import motion_api_pb2, timestamp_pb2
 
@@ -89,7 +89,7 @@ def test_send_optional_presence_and_result(api, method, rpc, speed, response_typ
     assert getattr(api.stub, rpc).call_args.kwargs == {"timeout": 1.5}
     assert type(response) is response_type
     assert response.status == StatusCode(1, "SEND_TARGET_RESPONSE_STATUS_SUCCESS")
-    assert response.timestamp == Timestamp(123) and response.target_id == -7
+    assert response.timestamp == 123 and response.target_id == -7
     assert not hasattr(response, "value")
 
 

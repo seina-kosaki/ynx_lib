@@ -10,7 +10,7 @@ sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "
 from gen import io_api_pb2, io_api_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
-from ..types.common import APIResponse, StatusCode, Timestamp
+from ..types.common import APIResponse, StatusCode
 
 
 _READ_ADDRESS_RANGES = (
@@ -41,8 +41,13 @@ _UINT32_MAX = 4294967295
 class IOWrite:
     """IOServiceの書き込み要求。
 
-    addressは書き込み可能なI/Oアドレス、valueはuint32の範囲の値。
     不正な値は生成時にYNXValidationErrorとなる。
+
+    Attributes:
+        address (int): 書き込み先のIOアドレス。10010〜15127、60010〜60647、
+            27010〜29567、1000000〜1000559のいずれか。
+
+        value (int): 書き込む値。uint32の範囲（0〜4294967295）。
     """
 
     address: int
@@ -60,21 +65,45 @@ class IOWrite:
 
 @dataclass(frozen=True)
 class GetIOStatusResponse(APIResponse):
-    """IO状態取得応答。"""
+    """IO状態取得応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        values (list[int]): 応答に含まれるIO値。要求アドレスとの対応順は保証しない。
+    """
 
     values: list[int]
 
 
 @dataclass(frozen=True)
 class GetIOStatusStreamResponse(APIResponse):
-    """IO状態ストリームの1回分の応答。"""
+    """IO状態ストリームの1回分の応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        values (list[int]): この応答に含まれるIO値。要求アドレスとの対応順は保証しない。
+    """
 
     values: list[int]
 
 
 @dataclass(frozen=True)
 class SetIOStatusResponse(APIResponse):
-    """IO書き込み応答。set_numは成功した要求の数。"""
+    """IO書き込み応答。
+
+    Attributes:
+        status (StatusCode): 書き込み結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        set_num (int): 書き込みに成功した要求数。
+    """
 
     set_num: int
 
@@ -114,10 +143,10 @@ def _io_status(status: int, enum_type: Any) -> StatusCode:
     return StatusCode(code=status, name=name)
 
 
-def _io_timestamp(response: Any) -> Timestamp | None:
+def _io_timestamp(response: Any) -> int | None:
     if not response.HasField("timestamp"):
         return None
-    return Timestamp(time=response.timestamp.time)
+    return response.timestamp.time
 
 
 def _transport_error(method_name: str, exc: grpc.RpcError) -> YNXTransportError:
@@ -198,12 +227,33 @@ class IOServiceAPI:
     """ロボットコントローラーのIO状態を取得・設定するAPI。"""
 
     def __init__(self, channel: grpc.Channel):
+        """APIの通信チャネルを初期化する。
+
+        Args:
+            channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
+        """
         self.stub = io_api_pb2_grpc.IOServiceStub(channel)
 
     def get_io_status(
         self, addresses: list[int], timeout: float | None = None
     ) -> GetIOStatusResponse:
-        """指定アドレスのIO状態を取得する。アドレスは最大256件。"""
+        """指定アドレスのIO状態を取得する。アドレスは最大256件。
+
+        Args:
+            addresses (list[int]): 取得するIOアドレスの一覧。最大256件。空の一覧も指定できる。
+                取得可能な範囲はIO API契約を参照。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetIOStatusResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                values (list[int]): 応答IO値の一覧。要求アドレスとの対応順は保証しない。
+        """
         _validate_addresses(addresses, 256)
         _validate_timeout(timeout)
         request = io_api_pb2.GetIOStatusRequest(addresses=addresses)
@@ -227,6 +277,23 @@ class IOServiceAPI:
         アドレスは最大253件。指定レートの単位はHzで最大250Hz。
         実際の応答サイクルはコントローラーの制御周期に応じて変動する。
         短いパルスはIO監視のタイミングによって取りこぼす可能性があります。
+
+        Args:
+            addresses (list[int]): 取得するIOアドレスの一覧。最大253件。空の一覧も指定できる。
+                取得可能な範囲はIO API契約を参照。
+
+            rate (int | float): 応答レート（Hz）。boolを除く250以下の数値。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            IOStatusStream: 各要素が`GetIOStatusStreamResponse`の反復可能なストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                values (list[int]): その応答に含まれるIO値の一覧。
         """
         _validate_addresses(addresses, 253)
         if type(rate) not in (int, float):
@@ -246,7 +313,22 @@ class IOServiceAPI:
     def set_io_status(
         self, writes: list[IOWrite], timeout: float | None = None
     ) -> SetIOStatusResponse:
-        """IO状態を書き込む。部分適用やロールバックは保証されません。"""
+        """IO状態を書き込む。部分適用やロールバックは保証されません。
+
+        Args:
+            writes (list[IOWrite]): 書き込み先と値の一覧。空の一覧も指定できる。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            SetIOStatusResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 書き込み結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                set_num (int): 書き込みに成功した要求数。
+        """
         if not isinstance(writes, list):
             raise YNXValidationError("writes はlist[IOWrite]型で指定してください")
         for write in writes:

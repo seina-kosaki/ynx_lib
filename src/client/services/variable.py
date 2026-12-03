@@ -12,7 +12,7 @@ from gen import variable_api_pb2, variable_api_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
 from ..types._position_conversion import _position_data
-from ..types.common import APIResponse, StatusCode, Timestamp
+from ..types.common import APIResponse, StatusCode
 from ..types.position import (
     CartesianPos, PosConfig, PosConfigAngle180, PosConfigElbow, PosConfigFlip,
     PosConfigSide, PositionType, PulsePos,
@@ -23,7 +23,15 @@ from ._stream_validation import _FLOAT32_MAX, validate_rate
 
 @dataclass(frozen=True)
 class PositionPoint:
-    """位置変数の直交座標の並進成分。"""
+    """位置変数の直交座標の並進成分。
+
+    Attributes:
+        x (float): X軸位置（mm）。
+
+        y (float): Y軸位置（mm）。
+
+        z (float): Z軸位置（mm）。
+    """
 
     x: float
     y: float
@@ -32,7 +40,15 @@ class PositionPoint:
 
 @dataclass(frozen=True)
 class PositionOrientation:
-    """位置変数の直交座標の姿勢成分。"""
+    """位置変数の直交座標の姿勢成分。
+
+    Attributes:
+        rx (float): X軸回転（度）。
+
+        ry (float): Y軸回転（度）。
+
+        rz (float): Z軸回転（度）。
+    """
 
     rx: float
     ry: float
@@ -41,7 +57,13 @@ class PositionOrientation:
 
 @dataclass(frozen=True)
 class PositionFrame:
-    """位置変数のフレーム。応答にない成分はNone。"""
+    """位置変数のフレーム。応答にない成分はNone。
+
+    Attributes:
+        point (PositionPoint | None): 並進成分。応答にない場合はNone。
+
+        orient (PositionOrientation | None): 姿勢成分。応答にない場合はNone。
+    """
 
     point: PositionPoint | None
     orient: PositionOrientation | None
@@ -49,7 +71,15 @@ class PositionFrame:
 
 @dataclass(frozen=True)
 class CartesianPositionData:
-    """位置変数の直交座標。応答にないフレームや位置設定はNone。"""
+    """位置変数の直交座標。応答にないフレームや位置設定はNone。
+
+    Attributes:
+        pos (PositionFrame | None): 位置フレーム。応答にない場合はNone。
+
+        aux (float): 補助軸の値。未設定と0を区別せず受信値を保持する。
+
+        pos_config (PosConfig | None): 位置設定。応答にない場合はNone。
+    """
 
     pos: PositionFrame | None
     aux: float
@@ -58,56 +88,176 @@ class CartesianPositionData:
 
 @dataclass(frozen=True)
 class GetByteVariableResponse(APIResponse):
+    """BYTE変数の単発取得応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        value (int): コントローラーから取得したBYTE変数値。
+    """
+
     value: int
 
 
 @dataclass(frozen=True)
 class GetByteVariableStreamResponse(APIResponse):
+    """BYTE変数ストリームの各応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        value (int): コントローラーから取得したBYTE変数値。
+    """
+
     value: int
 
 
 @dataclass(frozen=True)
 class GetIntegerVariableResponse(APIResponse):
+    """INTEGER変数の単発取得応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        value (int): コントローラーから取得したINTEGER変数値。
+    """
+
     value: int
 
 
 @dataclass(frozen=True)
 class GetIntegerVariableStreamResponse(APIResponse):
+    """INTEGER変数ストリームの各応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        value (int): コントローラーから取得したINTEGER変数値。
+    """
+
     value: int
 
 
 @dataclass(frozen=True)
 class GetDoubleVariableResponse(APIResponse):
+    """DOUBLE変数の単発取得応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        value (int): コントローラーから取得したDOUBLE変数値。
+            公開型はint。
+    """
+
     value: int
 
 
 @dataclass(frozen=True)
 class GetDoubleVariableStreamResponse(APIResponse):
+    """DOUBLE変数ストリームの各応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        value (int): コントローラーから取得したDOUBLE変数値。
+            公開型はint。
+    """
+
     value: int
 
 
 @dataclass(frozen=True)
 class GetRealVariableResponse(APIResponse):
+    """REAL変数の単発取得応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        value (float): コントローラーから取得したREAL変数値。
+    """
+
     value: float
 
 
 @dataclass(frozen=True)
 class GetRealVariableStreamResponse(APIResponse):
+    """REAL変数ストリームの各応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        value (float): コントローラーから取得したREAL変数値。
+    """
+
     value: float
 
 
 @dataclass(frozen=True)
 class GetStringVariableResponse(APIResponse):
+    """STRING変数の単発取得応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        value (str): コントローラーから取得したSTRING変数値。
+    """
+
     value: str
 
 
 @dataclass(frozen=True)
 class GetStringVariableStreamResponse(APIResponse):
+    """STRING変数ストリームの各応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        value (str): コントローラーから取得したSTRING変数値。
+    """
+
     value: str
 
 
 @dataclass(frozen=True)
 class GetRobotPosVariableResponse(APIResponse):
+    """ロボット位置変数の単発取得応答。
+
+    位置oneofが未選択ならposition_typeとpositionはともにNone。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        position_type (PositionType | None): 取得位置の座標種別。
+
+        position (PulsePos | CartesianPositionData | None): 取得位置データ。
+
+        tool_no (int): ツール番号。未設定と0を区別せず受信値を保持する。
+
+        frame_aux_no (int): 補助座標フレーム番号。未設定と0を区別しない。
+    """
+
     position_type: PositionType | None
     position: PulsePos | CartesianPositionData | None
     tool_no: int
@@ -116,6 +266,24 @@ class GetRobotPosVariableResponse(APIResponse):
 
 @dataclass(frozen=True)
 class GetRobotPosVariableStreamResponse(APIResponse):
+    """ロボット位置変数ストリームの各応答。
+
+    位置oneofが未選択ならposition_typeとpositionはともにNone。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        position_type (PositionType | None): 取得位置の座標種別。
+
+        position (PulsePos | CartesianPositionData | None): 取得位置データ。
+
+        tool_no (int): ツール番号。未設定と0を区別せず受信値を保持する。
+
+        frame_aux_no (int): 補助座標フレーム番号。未設定と0を区別しない。
+    """
+
     position_type: PositionType | None
     position: PulsePos | CartesianPositionData | None
     tool_no: int
@@ -124,65 +292,185 @@ class GetRobotPosVariableStreamResponse(APIResponse):
 
 @dataclass(frozen=True)
 class GetBasePosVariableResponse(APIResponse):
+    """ベース位置変数の単発取得応答。
+
+    位置oneofが未選択ならposition_typeとpositionはともにNone。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        position_type (PositionType | None): 取得位置の座標種別。
+
+        position (PulsePos | CartesianPositionData | None): 取得位置データ。
+    """
+
     position_type: PositionType | None
     position: PulsePos | CartesianPositionData | None
 
 
 @dataclass(frozen=True)
 class GetBasePosVariableStreamResponse(APIResponse):
+    """ベース位置変数ストリームの各応答。
+
+    位置oneofが未選択ならposition_typeとpositionはともにNone。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        position_type (PositionType | None): 取得位置の座標種別。
+
+        position (PulsePos | CartesianPositionData | None): 取得位置データ。
+    """
+
     position_type: PositionType | None
     position: PulsePos | CartesianPositionData | None
 
 
 @dataclass(frozen=True)
 class GetStationPosVariableResponse(APIResponse):
+    """ステーション位置変数の単発取得応答。
+
+    位置oneofが未選択ならposition_typeとpositionはともにNone。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        position_type (PositionType | None): 取得位置の座標種別。
+
+        position (PulsePos | None): 取得したパルス位置。
+    """
+
     position_type: PositionType | None
     position: PulsePos | None
 
 
 @dataclass(frozen=True)
 class GetStationPosVariableStreamResponse(APIResponse):
+    """ステーション位置変数ストリームの各応答。
+
+    位置oneofが未選択ならposition_typeとpositionはともにNone。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        position_type (PositionType | None): 取得位置の座標種別。
+
+        position (PulsePos | None): 取得したパルス位置。
+    """
+
     position_type: PositionType | None
     position: PulsePos | None
 
 
 @dataclass(frozen=True)
 class SetByteVariableResponse(APIResponse):
+    """BYTE変数の書き込み応答。
+
+    Attributes:
+        status (StatusCode): 書き込み結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+    """
+
     pass
 
 
 @dataclass(frozen=True)
 class SetIntegerVariableResponse(APIResponse):
+    """INTEGER変数の書き込み応答。
+
+    Attributes:
+        status (StatusCode): 書き込み結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+    """
+
     pass
 
 
 @dataclass(frozen=True)
 class SetDoubleVariableResponse(APIResponse):
+    """DOUBLE変数の書き込み応答。
+
+    Attributes:
+        status (StatusCode): 書き込み結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+    """
+
     pass
 
 
 @dataclass(frozen=True)
 class SetRealVariableResponse(APIResponse):
+    """REAL変数の書き込み応答。
+
+    Attributes:
+        status (StatusCode): 書き込み結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+    """
+
     pass
 
 
 @dataclass(frozen=True)
 class SetStringVariableResponse(APIResponse):
+    """STRING変数の書き込み応答。
+
+    Attributes:
+        status (StatusCode): 書き込み結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+    """
+
     pass
 
 
 @dataclass(frozen=True)
 class SetRobotPosVariableResponse(APIResponse):
+    """ロボット位置変数の書き込み応答。
+
+    Attributes:
+        status (StatusCode): 書き込み結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+    """
+
     pass
 
 
 @dataclass(frozen=True)
 class SetBasePosVariableResponse(APIResponse):
+    """ベース位置変数の書き込み応答。
+
+    Attributes:
+        status (StatusCode): 書き込み結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+    """
+
     pass
 
 
 @dataclass(frozen=True)
 class SetStationPosVariableResponse(APIResponse):
+    """ステーション位置変数の書き込み応答。
+
+    Attributes:
+        status (StatusCode): 書き込み結果の番号と名称。
+
+        timestamp (int | None): 応答時刻。応答にない場合はNone。
+    """
+
     pass
 
 
@@ -242,7 +530,7 @@ def _metadata(response, rpc):
         name = enum_type.Name(response.status)
     except ValueError:
         name = f"UNKNOWN_STATUS_{response.status}"
-    timestamp = Timestamp(response.timestamp.time) if response.HasField("timestamp") else None
+    timestamp = response.timestamp.time if response.HasField("timestamp") else None
     return {"status": StatusCode(response.status, name), "timestamp": timestamp}
 
 
@@ -366,7 +654,13 @@ class VariableAPI:
     位置応答で位置データが未設定の場合、position_typeとpositionはNone。
     """
 
-    def __init__(self, channel):
+    def __init__(self, channel: grpc.Channel) -> None:
+        """Variable APIを初期化する。
+
+        Args:
+            channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
+
+        """
         self.stub = variable_api_pb2_grpc.VariableServiceStub(channel)
 
     def _get(self, rpc, no, timeout, response_type, kind):
@@ -428,97 +722,509 @@ class VariableAPI:
         return _result(response, rpc, response_type, "set")
 
     def get_byte_variable(self, no: int, timeout: float | None = None) -> GetByteVariableResponse:
-        """指定番号のバイト型変数を取得する。"""
+        """指定番号のバイト型変数を取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetByteVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                value (int): 取得したBYTE変数値。
+        """
         return self._get("GetByteVariable", no, timeout, GetByteVariableResponse, "scalar")
 
     def get_byte_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetByteVariableStreamResponse]:
-        """指定番号のバイト型変数を連続取得する。"""
+        """指定番号のバイト型変数を連続取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            VariableStream[GetByteVariableStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                value (int): 取得したBYTE変数値。
+        """
         return self._stream("GetByteVariableStream", no, rate, timeout, GetByteVariableStreamResponse, "scalar")
 
     def set_byte_variable(self, no: int, value: int, timeout: float | None = None) -> SetByteVariableResponse:
-        """指定番号のバイト型変数を設定する。"""
+        """指定番号のバイト型変数を設定する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            value (int): 設定するBYTE変数値。uint32の範囲（0〜4294967295）。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            SetByteVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 設定結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+        """
         return self._set("SetByteVariable", no, value, timeout, SetByteVariableResponse)
 
     def get_integer_variable(self, no: int, timeout: float | None = None) -> GetIntegerVariableResponse:
-        """指定番号の整数変数を取得する。"""
+        """指定番号の整数変数を取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetIntegerVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                value (int): 取得したINTEGER変数値。
+        """
         return self._get("GetIntegerVariable", no, timeout, GetIntegerVariableResponse, "scalar")
 
     def get_integer_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetIntegerVariableStreamResponse]:
-        """指定番号の整数変数を連続取得する。"""
+        """指定番号の整数変数を連続取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            VariableStream[GetIntegerVariableStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                value (int): 取得したINTEGER変数値。
+        """
         return self._stream("GetIntegerVariableStream", no, rate, timeout, GetIntegerVariableStreamResponse, "scalar")
 
     def set_integer_variable(self, no: int, value: int, timeout: float | None = None) -> SetIntegerVariableResponse:
-        """指定番号の整数変数を設定する。"""
+        """指定番号の整数変数を設定する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            value (int): 設定する変数値。int32の範囲の整数。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            SetIntegerVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 設定結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+        """
         return self._set("SetIntegerVariable", no, value, timeout, SetIntegerVariableResponse)
 
     def get_double_variable(self, no: int, timeout: float | None = None) -> GetDoubleVariableResponse:
-        """指定番号の二重変数を取得する。戻り値のvalueは整数。"""
+        """指定番号の二重変数を取得する。戻り値のvalueは整数。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetDoubleVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                value (int): 取得したDOUBLE変数値。公開型はint。
+        """
         return self._get("GetDoubleVariable", no, timeout, GetDoubleVariableResponse, "scalar")
 
     def get_double_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetDoubleVariableStreamResponse]:
-        """指定番号の二重変数を整数値として連続取得する。"""
+        """指定番号の二重変数を整数値として連続取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            VariableStream[GetDoubleVariableStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                value (int): 取得したDOUBLE変数値。公開型はint。
+        """
         return self._stream("GetDoubleVariableStream", no, rate, timeout, GetDoubleVariableStreamResponse, "scalar")
 
     def set_double_variable(self, no: int, value: int, timeout: float | None = None) -> SetDoubleVariableResponse:
-        """指定番号の二重変数に整数値を設定する。"""
+        """指定番号の二重変数に整数値を設定する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            value (int): 設定する変数値。int32の範囲の整数。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            SetDoubleVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 設定結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+        """
         return self._set("SetDoubleVariable", no, value, timeout, SetDoubleVariableResponse)
 
     def get_real_variable(self, no: int, timeout: float | None = None) -> GetRealVariableResponse:
-        """指定番号の実変数を取得する。"""
+        """指定番号の実変数を取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetRealVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                value (float): 取得したREAL変数値。
+        """
         return self._get("GetRealVariable", no, timeout, GetRealVariableResponse, "scalar")
 
     def get_real_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetRealVariableStreamResponse]:
-        """指定番号の実変数を連続取得する。"""
+        """指定番号の実変数を連続取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            VariableStream[GetRealVariableStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                value (float): 取得したREAL変数値。
+        """
         return self._stream("GetRealVariableStream", no, rate, timeout, GetRealVariableStreamResponse, "scalar")
 
     def set_real_variable(self, no: int, value: float, timeout: float | None = None) -> SetRealVariableResponse:
-        """指定番号の実変数を設定する。"""
+        """指定番号の実変数を設定する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            value (float): 設定するREAL変数値。有限値はfloat32の範囲内。非有限値も指定できる。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            SetRealVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 設定結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+        """
         return self._set("SetRealVariable", no, value, timeout, SetRealVariableResponse)
 
     def get_string_variable(self, no: int, timeout: float | None = None) -> GetStringVariableResponse:
-        """指定番号の文字列変数を取得する。"""
+        """指定番号の文字列変数を取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetStringVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                value (str): 取得したSTRING変数値。
+        """
         return self._get("GetStringVariable", no, timeout, GetStringVariableResponse, "scalar")
 
     def get_string_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetStringVariableStreamResponse]:
-        """指定番号の文字列変数を連続取得する。"""
+        """指定番号の文字列変数を連続取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            VariableStream[GetStringVariableStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                value (str): 取得したSTRING変数値。
+        """
         return self._stream("GetStringVariableStream", no, rate, timeout, GetStringVariableStreamResponse, "scalar")
 
     def set_string_variable(self, no: int, value: str, timeout: float | None = None) -> SetStringVariableResponse:
-        """指定番号の文字列変数を設定する。valueはUTF-8で48バイト以内。"""
+        """指定番号の文字列変数を設定する。valueはUTF-8で48バイト以内。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            value (str): 設定するSTRING変数値。UTF-8で48バイト以下。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            SetStringVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 設定結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+        """
         return self._set("SetStringVariable", no, value, timeout, SetStringVariableResponse)
 
     def get_robot_pos_variable(self, no: int, timeout: float | None = None) -> GetRobotPosVariableResponse:
-        """指定番号のロボット位置変数を取得する。"""
+        """指定番号のロボット位置変数を取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetRobotPosVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                position_type (PositionType | None): 取得位置の座標種別。
+
+                position (PulsePos | CartesianPositionData | None): 取得位置データ。
+
+                tool_no (int): ツール番号。
+
+                frame_aux_no (int): 補助座標フレーム番号。
+        """
         return self._get("GetRobotPosVariable", no, timeout, GetRobotPosVariableResponse, "robot")
 
     def get_robot_pos_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetRobotPosVariableStreamResponse]:
-        """指定番号のロボット位置変数を連続取得する。"""
+        """指定番号のロボット位置変数を連続取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            VariableStream[GetRobotPosVariableStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                position_type (PositionType | None): 取得位置の座標種別。
+
+                position (PulsePos | CartesianPositionData | None): 取得位置データ。
+
+                tool_no (int): ツール番号。
+
+                frame_aux_no (int): 補助座標フレーム番号。
+        """
         return self._stream("GetRobotPosVariableStream", no, rate, timeout, GetRobotPosVariableStreamResponse, "robot")
 
     def set_robot_pos_variable(self, no: int, position_type: PositionType, position: PulsePos | CartesianPos, tool_no: int, *, frame_aux_no: int | None = None, timeout: float | None = None) -> SetRobotPosVariableResponse:
-        """ロボット位置変数を設定する。USER座標にはframe_aux_noが必要。"""
+        """ロボット位置変数を設定する。USER座標にはframe_aux_noが必要。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            position_type (PositionType): 設定する座標種別。PULSE、BASE、ROBOT、USER、TOOL。
+
+            position (PulsePos | CartesianPos): 設定する位置。座標種別に対応するパルス位置または直交位置。
+
+            tool_no (int): 使用するツール番号。
+
+            frame_aux_no (int | None): 補助座標フレーム番号。USERでは必須。Noneの場合は未設定。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            SetRobotPosVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 設定結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+        """
         return self._set_position("SetRobotPosVariable", no, position_type, position, timeout, SetRobotPosVariableResponse, tool_no=tool_no, frame_aux_no=frame_aux_no)
 
     def get_base_pos_variable(self, no: int, timeout: float | None = None) -> GetBasePosVariableResponse:
-        """指定番号のベース位置変数を取得する。"""
+        """指定番号のベース位置変数を取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetBasePosVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                position_type (PositionType | None): 取得位置の座標種別。
+
+                position (PulsePos | CartesianPositionData | None): 取得位置データ。
+        """
         return self._get("GetBasePosVariable", no, timeout, GetBasePosVariableResponse, "base")
 
     def get_base_pos_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetBasePosVariableStreamResponse]:
-        """指定番号のベース位置変数を連続取得する。"""
+        """指定番号のベース位置変数を連続取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            VariableStream[GetBasePosVariableStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                position_type (PositionType | None): 取得位置の座標種別。
+
+                position (PulsePos | CartesianPositionData | None): 取得位置データ。
+        """
         return self._stream("GetBasePosVariableStream", no, rate, timeout, GetBasePosVariableStreamResponse, "base")
 
     def set_base_pos_variable(self, no: int, position_type: PositionType, position: PulsePos | CartesianPos, *, timeout: float | None = None) -> SetBasePosVariableResponse:
-        """ベース位置変数にパルスまたはベース座標を設定する。"""
+        """ベース位置変数にパルスまたはベース座標を設定する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            position_type (PositionType): 設定する座標種別。PULSEまたはBASE。
+
+            position (PulsePos | CartesianPos): 設定する位置。座標種別に対応するパルス位置または直交位置。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            SetBasePosVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 設定結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+        """
         return self._set_position("SetBasePosVariable", no, position_type, position, timeout, SetBasePosVariableResponse)
 
     def get_station_pos_variable(self, no: int, timeout: float | None = None) -> GetStationPosVariableResponse:
-        """指定番号のステーション位置変数を取得する。"""
+        """指定番号のステーション位置変数を取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetStationPosVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                position_type (PositionType | None): 取得位置の座標種別。
+
+                position (PulsePos | None): 取得したパルス位置。
+        """
         return self._get("GetStationPosVariable", no, timeout, GetStationPosVariableResponse, "station")
 
     def get_station_pos_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetStationPosVariableStreamResponse]:
-        """指定番号のステーション位置変数を連続取得する。"""
+        """指定番号のステーション位置変数を連続取得する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            rate (int | float): 応答レート（Hz）。boolを除く有限の数値で、250以下かつ
+                float32の範囲内。0以下もコントローラーへ渡す。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            VariableStream[GetStationPosVariableStreamResponse]: 各応答に次のフィールドを持つストリーム。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                position_type (PositionType | None): 取得位置の座標種別。
+
+                position (PulsePos | None): 取得したパルス位置。
+        """
         return self._stream("GetStationPosVariableStream", no, rate, timeout, GetStationPosVariableStreamResponse, "station")
 
     def set_station_pos_variable(self, no: int, position: PulsePos, *, timeout: float | None = None) -> SetStationPosVariableResponse:
-        """ステーション位置変数にパルス座標を設定する。"""
+        """ステーション位置変数にパルス座標を設定する。
+
+        Args:
+            no (int): 対象の変数番号。int32の範囲で指定する。
+
+            position (PulsePos): 設定するステーション位置。各軸のパルス値。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            SetStationPosVariableResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 設定結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+        """
         return self._set_position("SetStationPosVariable", no, PositionType.PULSE, position, timeout, SetStationPosVariableResponse)

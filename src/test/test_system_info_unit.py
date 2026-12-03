@@ -17,7 +17,7 @@ from src.client.services.system_info import (
     SystemInfoAPI,
     VersionFirmware,
 )
-from src.client.types.common import StatusCode, Timestamp
+from src.client.types.common import StatusCode
 from gen import system_info_pb2, timestamp_pb2
 
 
@@ -65,7 +65,7 @@ def test_request_timeout_and_metadata(api, method, rpc, args, response_type, tim
     assert call.kwargs == {"timeout": timeout}
     assert type(result) is response_type
     assert result.status == StatusCode(1, "STATUS_SUCCESS")
-    assert result.timestamp == Timestamp(123)
+    assert result.timestamp == 123
     assert not hasattr(result, "value")
 
 

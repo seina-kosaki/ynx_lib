@@ -2,7 +2,7 @@
 
 ## 目的・適用範囲
 
-AlarmControlで定めた出力設計を、実装済みの低レベルサービスに共通化する。対象は既存サービスのPythonクライアントAPIが返すunary応答と、ストリームがyieldする各応答である。ストリームオブジェクト自体は対象にしない。
+RPC固有の結果データを、実装済みの低レベルサービスで共通形式により公開する。対象は既存サービスのPythonクライアントAPIが返すunary応答と、ストリームがyieldする各応答である。ストリームオブジェクト自体は対象にしない。
 
 - フロントエンド: No
 - 独立したバックエンド/APIサーバー: No
@@ -152,6 +152,8 @@ AlarmControlで定めた出力設計を、実装済みの低レベルサービ�
 
 各RPCメソッドのdocstringには戻り値の公開型と、応答の全フィールドについて型と内容を記載する。VS Codeのホバー表示で各フィールドが独立した段落になるよう、フィールドの説明間には空行を置く。共通属性と固有属性のどちらも省略しない。
 
+入力の`Args`にも、省略可能な引数を含む全引数の型と用途を記載する。`Args`、`Attributes`、`Returns`の各項目間は空行で区切り、単なる改行だけにしない。長い説明は同じ項目の下にインデントして折り返す。
+
 ## 制約・互換性
 
 - 応答型はfrozen dataclassとする。
@@ -159,11 +161,11 @@ AlarmControlで定めた出力設計を、実装済みの低レベルサービ�
 - RPC入力、RPC呼び出し、通信エラー、streamの寿命・キャンセル・yieldタイミングなど、出力設計以外の既存動作はこの仕様によって変更しない。
 - 応答に含まれる実データ`value`（Variableのスカラー取得結果）は維持する。汎用ラッパーの`value`は設けない。
 
-## 現行実装と将来仕様の区別
+## 実装状況
 
-この文書は合意済みの将来仕様であり、現行コードがすでに満たすと示すものではない。現行の応答定義を調査した時点では、`APIResponse.timestamp`の型注釈は`int | None`だが、複数サービスの変換処理は`Timestamp(...)`オブジェクトを生成しようとしており、現行の`src/client/types/common.py`にはその型定義がない。また、分割代入用`__iter__`の実装はAlarmControl応答に限られ、RealtimeMonitor応答型は独自の共通属性も宣言している。従来のサービス契約には`Timestamp | None`や異なる応答属性順の記述があったが、本変更で合意済みの将来型・順序に更新した。
+対象サービスの応答型は`APIResponse`を継承し、共通の`status`、整数の`timestamp`、RPC固有属性の順で分割代入できる。`APIResponse.__iter__`はデータクラスのフィールド宣言順を使用する。RealtimeMonitor応答型も共通属性を基底クラスから継承し、重複宣言しない。
 
-これらは現行実装・契約の不整合として記録したものであり、将来仕様の型・順序を変えるものではない。今回はコードを変更しない。後続のコード変更と同時に、対象サービスの契約・実装・docstring・関連型情報をこの仕様に整合させる。未実装サービスや対象外RPCにこの変更を広げない。
+応答型・timestamp型・分割代入順はこの仕様に合わせている。各RPCメソッドのdocstringにおける全フィールドの型・内容の説明と、VS Codeホバー表示の確認は、実装後の手動確認を経て整備する。未実装サービスや対象外RPCには変更を広げない。
 
 ## 受け入れ条件
 
@@ -175,6 +177,125 @@ AlarmControlで定めた出力設計を、実装済みの低レベルサービ�
 - Variableの実データ`value`が保持され、汎用ラッパーとしての`value`を追加しないことを確認する。
 - docstringの戻り値型と全フィールドの型・内容を確認し、VS Codeで各フィールドの説明が別段落になることを手動確認する。
 - 未実装サービス、対象外RPC、ワークフローおよび出力設計以外の動作が変更されていないことを確認する。
+
+## 実装済みデータ型リファレンス
+
+対象は上記11サービスの入力、応答および応答に内包される独自型・enumである。クライアント、サービス、ストリーム、例外は含めない。以下のモジュールは現行のimportパスであり、リポジトリルートをPythonの探索パスに含めて使う。`ynx_lib`の正式な公開import入口はパッケージ化時に決定する。ルートexportやAPIの動作は変更しない。
+
+### 共通・入力・内包型の一覧
+
+表のモジュールと型名を組み合わせて、例えば `from src.client.types.common import StatusCode` とimportする。リンク先に属性の型・意味またはenumの全メンバーと値を示す。APIごとの入力制約は各契約を参照。
+
+| 現行モジュール | 型 | 用途・属性または値の参照 |
+|---|---|---|
+| `src.client.types.common` | `StatusCode` | 全応答のstatus、Targetの受信状態。[属性](#共通応答仕様)。`code: int`は番号、`name: str`はRPC固有の名称。通常の未知値は`UNKNOWN_STATUS_<番号>`、Targetの未知の受信状態は`UNKNOWN_RECEIVED_TARGET_STATUS_<番号>`。 |
+| `src.client.types.common` | `APIResponse` | 全応答の基底型。[共通属性](#共通応答仕様) |
+| `src.client.types.position` | `PositionType` | Monitor入力、IncrementMove・Target・Variableの位置種別。[値](./contracts/ynx-monitor-api.md#positiontypepostype-enum) |
+| `src.client.types.position` | `TorqueUnit` | Monitorのトルク単位入力。[値](./contracts/ynx-monitor-api.md#torqueunittorqueunittype-enum) |
+| `src.client.types.position` | `PulsePos` | Monitor・Variableの応答、IncrementMove・Target・Variableの位置入力。[属性](./contracts/ynx-monitor-api.md#pulsepos) |
+| `src.client.types.position` | `AxesPos` | Monitor応答、IncrementMove・Target入力。[属性](./contracts/ynx-monitor-api.md#axespos) |
+| `src.client.types.position` | `CartesianPos` | Monitor応答、IncrementMove・Target・Variable入力。[属性](./contracts/ynx-monitor-api.md#cartesianpos) |
+| `src.client.types.position` | `PosConfig` | 直交位置の姿勢設定。[属性と各enumの値](./contracts/ynx-monitor-api.md#posconfig) |
+| `src.client.types.position` | `PosConfigSide`、`PosConfigElbow`、`PosConfigFlip`、`PosConfigAngle180` | `PosConfig`の前後・肘・反転・180度区分。[各メンバーと値](./contracts/ynx-monitor-api.md#posconfig) |
+| `src.client.services.alarm_control` | `ErrorItem`、`AlarmItem` | `GetAlarmErrorResponse`の各項目。[全属性](#alarmcontrol)と[意味](./contracts/ynx-alarm-api.md#getalarmerror) |
+| `src.client.services.io` | `IOWrite` | `set_io_status`の書き込み要求。[属性・制約](./contracts/ynx-io-api.md#setiostatus) |
+| `src.client.services.mode_get` | `ModeType`、`SecurityModeType` | Mode取得応答の既知値。[ModeType](./contracts/ynx-mode-api.md#modetype)、[SecurityModeType](./contracts/ynx-mode-api.md#securitymodetype) |
+| `src.client.services.increment_move` | `IncrementMoveGroup` | `set_increment_move`のグループごとの入力。[属性](./contracts/ynx-increment-move-api.md#setincrementmove) |
+| `src.client.services.target_control` | `JointSpeedAttr`、`LinearSpeedAttr`、`BlendingAttr` | Target送信の速度・ブレンディング入力。[属性と制約](./contracts/ynx-target-control-api.md#位置属性型と検証)。`vj`は関節速度%、`v`は直線速度mm/秒、`vr`は回転速度度/秒、`control`は制御方式、`value`はブレンディング値mm。 |
+| `src.client.services.target_control` | `BlendingControl` | `BlendingAttr.control`の既知値。[全メンバーと値](./contracts/ynx-target-control-api.md#位置属性型と検証) |
+| `src.client.services.variable` | `CartesianPositionData`、`PositionFrame`、`PositionPoint`、`PositionOrientation` | RobotPos・BasePosの直交位置応答とその内包型。[全属性](./contracts/ynx-variable-api.md#cartesian応答型) |
+| `src.client.services.system_info` | `VersionFirmware`、`GroupProperties` | SystemInfo応答のバージョンとグループ属性。[VersionFirmware](./contracts/ynx-system-api.md#getfirmwareversionresponse)、[GroupProperties](./contracts/ynx-system-api.md#getgrouppropertiesresponse) |
+| `src.client.services.system_info` | `ControllerType`、`GroupType`、`AxisType` | SystemInfo応答のコントローラー・グループ・軸種別。[全メンバーと値](./contracts/ynx-system-api.md#公開enum) |
+
+`ErrorItem`と`AlarmItem`の共通属性は`code: int`（コード）、`message: str`（メッセージ）、`control_group: int`（制御グループ番号）、`sub_code: int`（サブコード）、`sub_code_type: str`（サブコード種別のenum名。未知値は`UNKNOWN_<番号>`）、`sub_code_text: str`（サブコードの説明）、`date: str`（発生日時の受信文字列）。`AlarmItem`にはさらに`optional_text: str`（タスク番号などのオプションテキスト）がある。
+
+Targetの入力属性型:
+
+| 型 | 全属性と意味 |
+|---|---|
+| `JointSpeedAttr` | `vj: float`（関節速度%） |
+| `LinearSpeedAttr` | `v: float \| None = None`（直線速度mm/秒）、`vr: float \| None = None`（回転速度度/秒）。入力ではどちらか一方を指定する。 |
+| `BlendingAttr` | `control: BlendingControl \| int`（制御方式）、`value: float`（ブレンディング値mm） |
+
+### 応答型の一覧
+
+各行の型は記載のモジュールからimportできる。すべて`APIResponse`を継承し、`status`と`timestamp`に加えてリンク先のRPC固有属性を持つ。リンク先は対応するRPC、属性名・型・意味と分割代入順を示す。ストリームの応答型は各yieldの型である。
+
+| 現行モジュール | 応答型と属性・対応RPC |
+|---|---|
+| `src.client.services.alarm_control` | [AlarmControl](#alarmcontrol): `GetAlarmErrorResponse`、`ClearAlarmErrorResponse`、`SetAlarmResponse` |
+| `src.client.services.io` | [IO](#io): `GetIOStatusResponse`、`GetIOStatusStreamResponse`、`SetIOStatusResponse` |
+| `src.client.services.job_control` | [JobControl](#jobcontrol): `JobStartResponse`、`WaitForJobEndResponse` |
+| `src.client.services.mode_get` | [Mode](#mode): `GetModeResponse`、`GetSecurityModeResponse` |
+| `src.client.services.realtime_monitor` | [RealtimeMonitor](#realtimemonitor): `GetPulseResponse`、`GetAxesPosResponse`、`GetCartesianPosResponse`、`GetFeedbackPulseResponse`、`GetFeedbackAxesPosResponse`、`GetFeedbackCartesianPosResponse`、`GetFeedbackTorqueResponse`、`GetPulseStreamResponse`、`GetAxesPosStreamResponse`、`GetCartesianPosStreamResponse`、`GetFeedbackPulseStreamResponse`、`GetFeedbackAxesPosStreamResponse`、`GetFeedbackCartesianPosStreamResponse`、`GetFeedbackTorqueStreamResponse` |
+| `src.client.services.motion_control` | [MotionControl](#motioncontrolservopowercontrol): `StartMotionResponse`、`StopMotionResponse`、`AbortMotionResponse` |
+| `src.client.services.servo_power_control` | [ServoPowerControl](#motioncontrolservopowercontrol): `PowerOnServosResponse`、`PowerOffServosResponse` |
+| `src.client.services.increment_move` | [IncrementMove](#incrementmove): `StartIncrementMoveResponse`、`StopIncrementMoveResponse`、`SetIncrementMoveResponse` |
+| `src.client.services.target_control` | [TargetControl](#targetcontrol): `SendJointMotionTargetResponse`、`SendLinearMotionTargetResponse`、`ClearTargetResponse`、`ReceiveTargetResponse` |
+| `src.client.services.variable` | [Variable](#variable): `GetByteVariableResponse`、`GetByteVariableStreamResponse`、`SetByteVariableResponse`、`GetIntegerVariableResponse`、`GetIntegerVariableStreamResponse`、`SetIntegerVariableResponse`、`GetDoubleVariableResponse`、`GetDoubleVariableStreamResponse`、`SetDoubleVariableResponse`、`GetRealVariableResponse`、`GetRealVariableStreamResponse`、`SetRealVariableResponse`、`GetStringVariableResponse`、`GetStringVariableStreamResponse`、`SetStringVariableResponse`、`GetRobotPosVariableResponse`、`GetRobotPosVariableStreamResponse`、`SetRobotPosVariableResponse`、`GetBasePosVariableResponse`、`GetBasePosVariableStreamResponse`、`SetBasePosVariableResponse`、`GetStationPosVariableResponse`、`GetStationPosVariableStreamResponse`、`SetStationPosVariableResponse` |
+| `src.client.services.system_info` | [SystemInfo](#systeminfo): `GetFirmwareVersionResponse`、`GetConfigurationResponse`、`GetGroupPropertiesResponse`、`GetCalendarResponse` |
+
+### 接続しない使用例
+
+以下は型を直接構築する例であり、クライアント生成や実機接続は行わない。依存パッケージがインストールされた環境で、リポジトリルートから実行する。
+
+```python
+from src.client.types.common import StatusCode
+from src.client.services.mode_get import GetSecurityModeResponse, SecurityModeType
+
+known = GetSecurityModeResponse(
+    status=StatusCode(code=1, name="STATUS_SUCCESS"),
+    timestamp=None,
+    security_mode=SecurityModeType.MANAGEMENT,
+)
+print(known.status.code, known.status.name)  # 1 STATUS_SUCCESS
+mode = known.security_mode
+if isinstance(mode, SecurityModeType):
+    print(mode.name, mode.value)  # MANAGEMENT 3
+    print(mode == SecurityModeType.MANAGEMENT)  # True
+
+unknown = GetSecurityModeResponse(
+    status=StatusCode(code=999, name="UNKNOWN_STATUS_999"),
+    timestamp=None,
+    security_mode=999,
+)
+mode = unknown.security_mode
+if isinstance(mode, SecurityModeType):
+    print(mode.name, mode.value)
+else:
+    print(mode)  # 未知のintにはnameもvalueもない
+```
+
+```python
+from src.client.types.common import StatusCode
+from src.client.types.position import PositionType
+from src.client.services.variable import (
+    CartesianPositionData, GetRobotPosVariableResponse,
+    PositionFrame, PositionOrientation, PositionPoint,
+)
+
+response = GetRobotPosVariableResponse(
+    status=StatusCode(code=1, name="STATUS_SUCCESS"),
+    timestamp=None,
+    position_type=PositionType.ROBOT,
+    position=CartesianPositionData(
+        pos=PositionFrame(
+            point=PositionPoint(x=1.0, y=2.0, z=3.0),
+            orient=PositionOrientation(rx=0.0, ry=0.0, rz=90.0),
+        ),
+        aux=0.0,
+        pos_config=None,
+    ),
+    tool_no=0,
+    frame_aux_no=0,
+)
+position = response.position
+if isinstance(position, CartesianPositionData) and position.pos is not None:
+    if position.pos.point is not None:
+        print(position.pos.point.x)  # 1.0
+    if position.pos.orient is not None:
+        print(position.pos.orient.rz)  # 90.0
+```
 
 ## 関連文書
 

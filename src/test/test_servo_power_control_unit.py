@@ -9,7 +9,7 @@ from src.client.services.servo_power_control import (
     PowerOnServosResponse,
     ServoPowerControlAPI,
 )
-from src.client.types.common import StatusCode, Timestamp
+from src.client.types.common import StatusCode
 from gen import motion_api_pb2, timestamp_pb2
 
 
@@ -49,7 +49,7 @@ def test_success_request_and_timeout(api, method, rpc, response_type, timeout):
     assert call.kwargs == {"timeout": timeout}
     assert type(result) is response_type
     assert result.status == StatusCode(1, "STATUS_SUCCESS")
-    assert result.timestamp == Timestamp(123)
+    assert result.timestamp == 123
     assert not hasattr(result, "value")
 
 

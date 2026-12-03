@@ -4,7 +4,7 @@ import pytest
 
 from src.client.services import io as io_service
 from src.client.exceptions import YNXTransportError, YNXValidationError
-from src.client.types.common import StatusCode, Timestamp
+from src.client.types.common import StatusCode
 from src.gen import io_api_pb2, timestamp_pb2
 
 
@@ -103,7 +103,7 @@ def test_get_io_status_flattens_values_and_keeps_metadata(io_api):
     assert isinstance(response, io_service.GetIOStatusResponse)
     assert response.values == [5, 9]
     assert response.status == StatusCode(1, "STATUS_SUCCESS")
-    assert response.timestamp == Timestamp(123)
+    assert response.timestamp == 123
     assert not hasattr(response, "value")
     request, timeout = stub.get_call
     assert list(request.addresses) == [10, 11]
@@ -171,7 +171,7 @@ def test_stream_converts_responses_supports_cancel_and_passes_timeout(io_api):
     assert first == io_service.GetIOStatusStreamResponse(
         values=[1],
         status=StatusCode(2, "STATUS_UNKNOWN_ERROR"),
-        timestamp=Timestamp(124),
+        timestamp=124,
     )
     assert second.values == [0]
     assert second.timestamp is None
@@ -241,7 +241,7 @@ def test_set_io_status_sends_writes_and_returns_metadata(io_api):
     assert isinstance(response, io_service.SetIOStatusResponse)
     assert response.set_num == 2
     assert response.status == StatusCode(1, "STATUS_SUCCESS")
-    assert response.timestamp == Timestamp(125)
+    assert response.timestamp == 125
     assert not hasattr(response, "value")
     request, timeout = stub.set_call
     assert [(item.address, item.value) for item in request.io_request] == [

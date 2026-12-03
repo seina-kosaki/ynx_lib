@@ -4,7 +4,7 @@ import pytest
 from src.client.exceptions import YNXTransportError, YNXValidationError
 from src.client.services import mode_get
 from src.client.services.mode_get import ModeType, SecurityModeType
-from src.client.types.common import StatusCode, Timestamp
+from src.client.types.common import StatusCode
 from src.gen import mode_get_pb2, timestamp_pb2
 
 
@@ -52,7 +52,7 @@ def test_get_mode_success(api):
     assert response.mode is ModeType.PLAY
     assert response.remote == 1
     assert response.status == StatusCode(code=1, name="STATUS_SUCCESS")
-    assert response.timestamp == Timestamp(time=5)
+    assert response.timestamp == 5
     assert api.stub.call == 1.5
 
 
@@ -80,7 +80,7 @@ def test_get_security_mode_success(api):
     response = api.get_security_mode()
     assert response.security_mode is SecurityModeType.MANAGEMENT
     assert response.status.code == 1
-    assert response.timestamp == Timestamp(time=6)
+    assert response.timestamp == 6
 
 
 @pytest.mark.parametrize("value", range(6))

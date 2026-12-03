@@ -3,7 +3,7 @@ import pytest
 from src.client import rcs_client
 from src.client.exceptions import YNXTransportError, YNXValidationError
 from src.client.services import job_control
-from src.client.types.common import StatusCode, Timestamp
+from src.client.types.common import StatusCode
 from src.gen import job_control_pb2, timestamp_pb2
 
 
@@ -74,7 +74,7 @@ def test_start_job_sends_arguments_and_returns_response_metadata(job_api):
 
     assert isinstance(response, job_control.JobStartResponse)
     assert response.status == StatusCode(17, "STATUS_LINE_NO_OUTRANGE")
-    assert response.timestamp == Timestamp(123)
+    assert response.timestamp == 123
     assert not hasattr(response, "value")
     request, timeout = stub.start_call
     assert request.job_name == "sample"
@@ -116,7 +116,7 @@ def test_wait_for_job_end_accepts_contract_boundaries(job_api, wait_time):
 
     assert isinstance(response, job_control.WaitForJobEndResponse)
     assert response.status == StatusCode(1, "STATUS_SUCCESS")
-    assert response.timestamp == Timestamp(124)
+    assert response.timestamp == 124
     request, timeout = stub.wait_call
     assert request.task_no == -999999
     assert request.wait_time == wait_time

@@ -10,17 +10,29 @@ sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "
 from gen import job_control_pb2, job_control_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
-from ..types.common import APIResponse, StatusCode, Timestamp
+from ..types.common import APIResponse, StatusCode
 
 
 @dataclass(frozen=True)
 class JobStartResponse(APIResponse):
-    pass
+    """ジョブ開始応答。
+
+    Attributes:
+        status (StatusCode): 開始結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+    """
 
 
 @dataclass(frozen=True)
 class WaitForJobEndResponse(APIResponse):
-    pass
+    """ジョブ終了待機の応答。
+
+    Attributes:
+        status (StatusCode): 待機結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+    """
 
 
 def _job_status(status: int, enum_type: Any) -> StatusCode:
@@ -31,10 +43,10 @@ def _job_status(status: int, enum_type: Any) -> StatusCode:
     return StatusCode(code=status, name=name)
 
 
-def _job_timestamp(response: Any) -> Timestamp | None:
+def _job_timestamp(response: Any) -> int | None:
     if not response.HasField("timestamp"):
         return None
-    return Timestamp(time=response.timestamp.time)
+    return response.timestamp.time
 
 
 def _validate_timeout(timeout: float | None) -> None:
@@ -74,6 +86,11 @@ class JobControlAPI:
     """コントローラーのジョブを開始し、終了を待機するAPI。"""
 
     def __init__(self, channel: grpc.Channel):
+        """APIの通信チャネルを初期化する。
+
+        Args:
+            channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
+        """
         self.stub = job_control_pb2_grpc.JobControlServiceStub(channel)
 
     def start_job(
@@ -82,8 +99,18 @@ class JobControlAPI:
         """ジョブを開始する。
 
         Args:
-            job_name: 開始するジョブの名称。
-            line_no: 開始行番号。0はジョブの先頭を指定する。
+            job_name (str): 開始するジョブの名称。
+
+            line_no (int): 開始行番号。既定値の0はジョブの先頭を指定する。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            JobStartResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 開始結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
         """
         if not isinstance(job_name, str):
             raise YNXValidationError("job_name はstr型で指定してください")
@@ -110,8 +137,18 @@ class JobControlAPI:
         """指定タスクのジョブ終了を待つ。
 
         Args:
-            task_no: 待機対象のタスク番号。
-            wait_time: 待ち時間。0〜32767または無期限を表す-1。
+            task_no (int): 対象のタスク番号。
+
+            wait_time (int): コントローラー側の待ち時間。0〜32767または無期限の-1。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            WaitForJobEndResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 待機結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
         """
         if type(task_no) is not int:
             raise YNXValidationError("task_no はint型で指定してください")

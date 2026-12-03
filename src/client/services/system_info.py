@@ -10,18 +10,40 @@ sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "
 from gen import system_info_pb2, system_info_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
-from ..types.common import APIResponse, StatusCode, Timestamp
+from ..types.common import APIResponse, StatusCode
 
 
 class ControllerType(IntEnum):
-    """コントローラーの種類。"""
+    """コントローラーの種類。
+
+    GetFirmwareVersionは既知値をメンバー、未知値を素のintで返す。
+    メンバーはnameとvalueを持つが、未知のintは持たない。
+
+    Attributes:
+        UNSPECIFIED (int): 0、未指定。
+
+        YNX1000 (int): 1、YNX1000。
+    """
 
     UNSPECIFIED = 0
     YNX1000 = 1
 
 
 class GroupType(IntEnum):
-    """制御グループの種類。"""
+    """制御グループの種類。
+
+    GetGroupPropertiesは既知値をメンバー、未知値を素のintで返す。
+    メンバーはnameとvalueを持つが、未知のintは持たない。
+
+    Attributes:
+        UNSPECIFIED (int): 0、未指定。
+
+        ROBOT (int): 1、ロボット。
+
+        BASE (int): 2、ベース。
+
+        STATION (int): 3、ステーション。
+    """
 
     UNSPECIFIED = 0
     ROBOT = 1
@@ -30,7 +52,20 @@ class GroupType(IntEnum):
 
 
 class AxisType(IntEnum):
-    """制御軸の種類。"""
+    """制御軸の種類。
+
+    GetGroupPropertiesは既知値をメンバー、未知値を素のintで返す。
+    メンバーはnameとvalueを持つが、未知のintは持たない。
+
+    Attributes:
+        UNSPECIFIED (int): 0、未指定。
+
+        UNKNOWN (int): 1、種別不明。
+
+        ROTATE (int): 2、回転軸。
+
+        LINEAR (int): 3、直動軸。
+    """
 
     UNSPECIFIED = 0
     UNKNOWN = 1
@@ -40,7 +75,17 @@ class AxisType(IntEnum):
 
 @dataclass(frozen=True)
 class VersionFirmware:
-    """ファームウェアのバージョン情報。"""
+    """ファームウェアのバージョン情報。
+
+    Attributes:
+        major_version (int): メジャーバージョン。
+
+        minor_version (int): マイナーバージョン。
+
+        user_version (int): ユーザーバージョン。
+
+        user_code (int): ユーザーコード。
+    """
 
     major_version: int
     minor_version: int
@@ -54,6 +99,33 @@ class GroupProperties:
 
     robot_no、base_no、station_noは応答で選択された番号だけが設定される。
     未知のグループ種別や軸種別は整数のまま保持する。
+
+    Attributes:
+        group_name (str): 制御グループ名。
+
+        group_type (GroupType | int): グループ種別。未知の値はint。
+
+        robot_no (int | None): 対象ロボット番号。該当しない場合はNone。
+
+        base_no (int | None): 対象ベース番号。該当しない場合はNone。
+
+        station_no (int | None): 対象ステーション番号。該当しない場合はNone。
+
+        axis_num (int): 軸数。
+
+        axis_bit (int): 軸構成を表すビット値。
+
+        axis_types (list[AxisType | int]): 各軸の種別。未知の値はint。
+
+        max_linear_speed (float): 最大直線速度。
+
+        max_rotational_speed (float): 最大回転速度。
+
+        max_joint_speeds (list[float]): 各関節の最大速度。
+
+        max_axis_limits (list[float]): 各軸の最大値。
+
+        min_axis_limits (list[float]): 各軸の最小値。
     """
 
     group_name: str
@@ -73,7 +145,21 @@ class GroupProperties:
 
 @dataclass(frozen=True)
 class GetFirmwareVersionResponse(APIResponse):
-    """コントローラー形式とファームウェアバージョン。"""
+    """コントローラー形式とファームウェアバージョンの応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): メーカー応答のtimestamp.time値。未設定時はNone。
+
+        string_version_firmware (str): コントローラーが返したバージョン文字列。
+
+        controller_type (ControllerType | int): コントローラー種別。
+            未知の値はintで保持する。
+
+        version (VersionFirmware | None): 詳細バージョン。
+            応答に含まれない場合はNone。
+    """
 
     string_version_firmware: str
     controller_type: ControllerType | int
@@ -82,9 +168,23 @@ class GetFirmwareVersionResponse(APIResponse):
 
 @dataclass(frozen=True)
 class GetConfigurationResponse(APIResponse):
-    """制御グループとロボット、ベース、ステーションの構成。
+    """制御グループと機器構成の応答。
 
-    group_bitの最下位ビットはグループ番号0に対応する。
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): メーカー応答のtimestamp.time値。未設定時はNone。
+
+        group_bit (int): 有効な制御グループを表すビット集合。
+            最下位ビットはグループ番号0に対応する。
+
+        group_num (int): 有効な制御グループ数。
+
+        robot_num (int): ロボット数。
+
+        base_num (int): ベース数。
+
+        station_num (int): ステーション数。
     """
 
     group_bit: int
@@ -96,14 +196,43 @@ class GetConfigurationResponse(APIResponse):
 
 @dataclass(frozen=True)
 class GetGroupPropertiesResponse(APIResponse):
-    """グループ属性の応答。属性がない場合propertiesはNone。"""
+    """グループ属性の応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): メーカー応答のtimestamp.time値。未設定時はNone。
+
+        properties (GroupProperties | None): グループ属性。
+            応答に含まれない場合はNone。
+    """
 
     properties: GroupProperties | None
 
 
 @dataclass(frozen=True)
 class GetCalendarResponse(APIResponse):
-    """コントローラーのカレンダー情報。"""
+    """コントローラーのカレンダー情報。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): メーカー応答のtimestamp.time値。未設定時はNone。
+
+        year (int): 年。
+
+        month (int): 月。
+
+        day (int): 日。
+
+        hour (int): 時。
+
+        minute (int): 分。
+
+        second (int): 秒。
+
+        millisecond (int): ミリ秒。
+    """
 
     year: int
     month: int
@@ -137,7 +266,7 @@ def _metadata(response, enum_type):
         name = enum_type.Name(response.status)
     except ValueError:
         name = f"UNKNOWN_STATUS_{response.status}"
-    timestamp = Timestamp(response.timestamp.time) if response.HasField("timestamp") else None
+    timestamp = response.timestamp.time if response.HasField("timestamp") else None
     return {"status": StatusCode(response.status, name), "timestamp": timestamp}
 
 
@@ -170,11 +299,36 @@ def _properties(value):
 class SystemInfoAPI:
     """コントローラーの構成、バージョン、カレンダーを取得するAPI。"""
 
-    def __init__(self, channel):
+    def __init__(self, channel: grpc.Channel) -> None:
+        """SystemInfo APIを初期化する。
+
+        Args:
+            channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
+
+        """
         self.stub = system_info_pb2_grpc.SystemInfoServiceStub(channel)
 
     def get_firmware_version(self, timeout: float | None = None) -> GetFirmwareVersionResponse:
-        """コントローラー形式とファームウェアバージョンを取得する。"""
+        """コントローラー形式とファームウェアバージョンを取得する。
+
+        Args:
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetFirmwareVersionResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                string_version_firmware (str): コントローラー形式とバージョンの文字列。
+
+                controller_type (ControllerType | int): コントローラー種別。
+                    未知の値はint。
+
+                version (VersionFirmware | None): 詳細バージョン。
+                    応答に含まれない場合はNone。
+        """
         response = _call(
             "GetFirmwareVersion", self.stub.GetFirmwareVersion,
             system_info_pb2.GetFirmwareVersionRequest(), timeout,
@@ -195,7 +349,28 @@ class SystemInfoAPI:
         )
 
     def get_configuration(self, timeout: float | None = None) -> GetConfigurationResponse:
-        """有効な制御グループと各機器の数を取得する。"""
+        """有効な制御グループと各機器の数を取得する。
+
+        Args:
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetConfigurationResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                group_bit (int): 有効グループのビット集合。最下位ビットはグループ0。
+
+                group_num (int): 有効な制御グループ数。
+
+                robot_num (int): ロボット数。
+
+                base_num (int): ベース数。
+
+                station_num (int): ステーション数。
+        """
         response = _call(
             "GetConfiguration", self.stub.GetConfiguration,
             system_info_pb2.GetConfigurationRequest(), timeout,
@@ -212,7 +387,23 @@ class SystemInfoAPI:
     def get_group_properties(
         self, group_no: int, timeout: float | None = None,
     ) -> GetGroupPropertiesResponse:
-        """指定グループの軸構成や速度、軸制限を取得する。"""
+        """指定グループの軸構成や速度、軸制限を取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetGroupPropertiesResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                properties (GroupProperties | None): グループの軸構成、
+                    速度、軸制限。応答に含まれない場合はNone。
+        """
         if type(group_no) is not int or not -(2**31) <= group_no < 2**31:
             raise YNXValidationError("group_no はint32の範囲のint型で指定してください")
         response = _call(
@@ -225,7 +416,32 @@ class SystemInfoAPI:
         )
 
     def get_calendar(self, timeout: float | None = None) -> GetCalendarResponse:
-        """コントローラーのカレンダー情報を取得する。"""
+        """コントローラーのカレンダー情報を取得する。
+
+        Args:
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            GetCalendarResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                year (int): 年。
+
+                month (int): 月。
+
+                day (int): 日。
+
+                hour (int): 時。
+
+                minute (int): 分。
+
+                second (int): 秒。
+
+                millisecond (int): ミリ秒。
+        """
         response = _call(
             "GetCalendar", self.stub.GetCalendar,
             system_info_pb2.GetCalendarRequest(), timeout,

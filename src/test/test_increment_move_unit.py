@@ -9,7 +9,7 @@ from src.client.services.increment_move import (
     IncrementMoveAPI, IncrementMoveGroup, SetIncrementMoveResponse,
     StartIncrementMoveResponse, StopIncrementMoveResponse,
 )
-from src.client.types.common import StatusCode, Timestamp
+from src.client.types.common import StatusCode
 from src.client.types.position import (
     AxesPos, CartesianPos, PosConfig, PosConfigSide, PositionType, PulsePos,
 )
@@ -62,7 +62,7 @@ def test_start_defaults_and_status_failure(api):
     assert api.stub.StartIncrementMove.call_args.kwargs == {"timeout": None}
     assert isinstance(result, StartIncrementMoveResponse)
     assert result.status == StatusCode(7, "STATUS_GROUP_USED")
-    assert result.task_no == 42 and result.timestamp == Timestamp(123)
+    assert result.task_no == 42 and result.timestamp == 123
     assert not hasattr(result, "value")
 
 
@@ -102,7 +102,7 @@ def test_status_and_timestamp_for_each_rpc(api, method, args, rpc, status, name)
     proto_response.timestamp.time = 456
     result = getattr(api, method)(*args)
     assert result.status == StatusCode(status, name)
-    assert result.timestamp == Timestamp(456)
+    assert result.timestamp == 456
     if rpc == "StartIncrementMove":
         assert result.task_no == 42
 

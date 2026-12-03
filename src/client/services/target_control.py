@@ -11,12 +11,26 @@ from gen import motion_api_pb2, motion_api_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
 from ..types._position_conversion import _position_data
-from ..types.common import APIResponse, StatusCode, Timestamp
+from ..types.common import APIResponse, StatusCode
 from ..types.position import AxesPos, CartesianPos, PositionType, PulsePos
 
 
 class BlendingControl(IntEnum):
-    """ターゲット間のブレンディング制御方式。"""
+    """ブレンディング制御方式。
+
+    TargetControl入力は未知のint32も送信し、FPL/PDも拒否しない。
+
+    Attributes:
+        UNSPECIFIED (int): 0、未指定。
+
+        DEFAULT (int): 1、既定の制御。
+
+        PL (int): 2、PL制御。
+
+        FPL (int): 3、FPL制御。
+
+        PD (int): 4、PD制御。
+    """
 
     UNSPECIFIED = 0
     DEFAULT = 1
@@ -27,14 +41,24 @@ class BlendingControl(IntEnum):
 
 @dataclass(frozen=True)
 class JointSpeedAttr:
-    """関節動作速度。vjはパーセント単位。"""
+    """関節動作速度。
+
+    Attributes:
+        vj (float): 関節速度（パーセント）。
+    """
 
     vj: float
 
 
 @dataclass(frozen=True)
 class LinearSpeedAttr:
-    """直動速度。vはmm/秒、vrは度/秒で、どちらか一方を指定する。"""
+    """直動速度。TargetControl入力ではどちらか一方のみ指定する。
+
+    Attributes:
+        v (float | None): 直線速度（mm/秒）。既定はNone。
+
+        vr (float | None): 回転速度（度/秒）。既定はNone。
+    """
 
     v: float | None = None
     vr: float | None = None
@@ -42,7 +66,13 @@ class LinearSpeedAttr:
 
 @dataclass(frozen=True)
 class BlendingAttr:
-    """ブレンディング制御方式と値（mm）。"""
+    """ターゲット間のブレンディング設定。
+
+    Attributes:
+        control (BlendingControl | int): 制御方式。未知のint32も送信する。
+
+        value (float): ブレンディング値（mm）。
+    """
 
     control: BlendingControl | int
     value: float
@@ -50,26 +80,59 @@ class BlendingAttr:
 
 @dataclass(frozen=True)
 class SendJointMotionTargetResponse(APIResponse):
-    """関節動作ターゲット送信結果。結果がない場合target_idはNone。"""
+    """関節動作ターゲット送信応答。
+
+    Attributes:
+        status (StatusCode): 送信結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        target_id (int | None): 受理されたターゲットID。
+            応答にresultがない場合はNone。
+    """
 
     target_id: int | None
 
 
 @dataclass(frozen=True)
 class SendLinearMotionTargetResponse(APIResponse):
-    """直動ターゲット送信結果。結果がない場合target_idはNone。"""
+    """直動ターゲット送信応答。
+
+    Attributes:
+        status (StatusCode): 送信結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        target_id (int | None): 受理されたターゲットID。
+            応答にresultがない場合はNone。
+    """
 
     target_id: int | None
 
 
 @dataclass(frozen=True)
 class ClearTargetResponse(APIResponse):
-    pass
+    """ターゲットキュー消去応答。
+
+    Attributes:
+        status (StatusCode): 消去結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+    """
 
 
 @dataclass(frozen=True)
 class ReceiveTargetResponse(APIResponse):
-    """ターゲットの実行状態と進捗を含む応答。"""
+    """ターゲットの実行状態と進捗を含む応答。
+
+    Attributes:
+        status (StatusCode): 取得結果の番号とメーカー定義名。
+
+        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+        received_target_status (StatusCode): 受信したターゲットの実行状態。
+            未知値の名前はUNKNOWN_RECEIVED_TARGET_STATUS_<番号>。
+    """
 
     received_target_status: StatusCode
 
@@ -212,7 +275,7 @@ def _status(value, enum_type, prefix="UNKNOWN_STATUS"):
 
 
 def _metadata(response, enum_type):
-    timestamp = Timestamp(response.timestamp.time) if response.HasField("timestamp") else None
+    timestamp = response.timestamp.time if response.HasField("timestamp") else None
     return {"status": _status(response.status, enum_type), "timestamp": timestamp}
 
 
@@ -223,7 +286,13 @@ class TargetControlAPI:
     開始する。キューが満杯の場合、送信はエラーとなる。
     """
 
-    def __init__(self, channel):
+    def __init__(self, channel: grpc.Channel) -> None:
+        """TargetControl APIを初期化する。
+
+        Args:
+            channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
+
+        """
         self.stub = motion_api_pb2_grpc.TargetControlServiceStub(channel)
 
     def send_joint_motion_target(
@@ -238,6 +307,47 @@ class TargetControlAPI:
 
         CartesianPosには座標系のposition_typeを指定し、USERの場合は
         frame_aux_noも指定する。accとdecは20〜100パーセント。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            target (PulsePos | AxesPos | CartesianPos): 送信する目標位置。座標種別に対応する位置型で指定する。
+
+            speed (JointSpeedAttr): 関節動作の速度属性。
+
+            position_type (PositionType | None): 目標位置の座標種別。CartesianPosでは指定が必要。
+                USERではframe_aux_noも指定する。
+
+            task_no (int | None): 対象のタスク番号。Noneの場合は未設定。
+
+            tool_no (int | None): 使用するツール番号。Noneの場合は未設定。
+
+            acc (float | None): 加速度の割合（20〜100パーセント）。Noneの場合は未設定。
+
+            dec (float | None): 減速度の割合（20〜100パーセント）。Noneの場合は未設定。
+
+            blending (BlendingAttr | None): ブレンディング属性。Noneの場合は未設定。
+
+            relative (bool | None): 相対指定の有無。Noneの場合は未設定。
+
+            parent_group_no (int | None): 親の制御グループ番号。Noneの場合は未設定。
+
+            frame_aux_no (int | None): 補助座標フレーム番号。USERでは必須。Noneの場合は未設定。
+
+            operation_timeout (int | None): コントローラー側のタイムアウト（ミリ秒）。Noneなら未設定。
+                0〜268435455または負のint32を指定する。gRPCのtimeoutとは別。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            SendJointMotionTargetResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 送信結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                target_id (int | None): 受理されたターゲットID。
+                    応答にresultがない場合はNone。
         """
         request = _send_request(
             motion_api_pb2.SendJointMotionTargetRequest, group_no, target, speed, True,
@@ -262,6 +372,47 @@ class TargetControlAPI:
 
         CartesianPosには座標系のposition_typeを指定し、USERの場合は
         frame_aux_noも指定する。accとdecは20〜100パーセント。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            target (PulsePos | AxesPos | CartesianPos): 送信する目標位置。座標種別に対応する位置型で指定する。
+
+            speed (LinearSpeedAttr): 直動の速度属性。
+
+            position_type (PositionType | None): 目標位置の座標種別。CartesianPosでは指定が必要。
+                USERではframe_aux_noも指定する。
+
+            task_no (int | None): 対象のタスク番号。Noneの場合は未設定。
+
+            tool_no (int | None): 使用するツール番号。Noneの場合は未設定。
+
+            acc (float | None): 加速度の割合（20〜100パーセント）。Noneの場合は未設定。
+
+            dec (float | None): 減速度の割合（20〜100パーセント）。Noneの場合は未設定。
+
+            blending (BlendingAttr | None): ブレンディング属性。Noneの場合は未設定。
+
+            relative (bool | None): 相対指定の有無。Noneの場合は未設定。
+
+            parent_group_no (int | None): 親の制御グループ番号。Noneの場合は未設定。
+
+            frame_aux_no (int | None): 補助座標フレーム番号。USERでは必須。Noneの場合は未設定。
+
+            operation_timeout (int | None): コントローラー側のタイムアウト（ミリ秒）。Noneなら未設定。
+                0〜268435455または負のint32を指定する。gRPCのtimeoutとは別。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            SendLinearMotionTargetResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 送信結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                target_id (int | None): 受理されたターゲットID。
+                    応答にresultがない場合はNone。
         """
         request = _send_request(
             motion_api_pb2.SendLinearMotionTargetRequest, group_no, target, speed, False,
@@ -277,7 +428,20 @@ class TargetControlAPI:
     def clear_target(
         self, control_group_bit: int, *, timeout: float | None = None,
     ) -> ClearTargetResponse:
-        """指定グループのキューを消去する。実行中なら動作は直ちに停止する。"""
+        """指定グループのキューを消去する。実行中なら動作は直ちに停止する。
+
+        Args:
+            control_group_bit (int): 対象の制御グループを指定するuint32のビット集合。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            ClearTargetResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 消去結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+        """
         _uint32(control_group_bit, "control_group_bit")
         _timeout(timeout)
         request = motion_api_pb2.ClearTargetRequest(control_group_bit=control_group_bit)
@@ -287,7 +451,26 @@ class TargetControlAPI:
     def receive_target(
         self, group_no: int, target_id: int, operation_timeout: int, *, timeout: float | None = None,
     ) -> ReceiveTargetResponse:
-        """グループ番号とターゲットIDから実行状態と進捗を取得する。"""
+        """グループ番号とターゲットIDから実行状態と進捗を取得する。
+
+        Args:
+            group_no (int): 対象の制御グループ番号。
+
+            target_id (int): 状態を取得するターゲットID。
+
+            operation_timeout (int): コントローラー側のtimeoutに渡すint32値。gRPCのtimeoutとは別。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
+
+        Returns:
+            ReceiveTargetResponse: 次のフィールドを持つ応答。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+
+                received_target_status (StatusCode): ターゲットの実行状態。
+        """
         _uint32(group_no, "group_no")
         _int32(target_id, "target_id")
         _int32(operation_timeout, "operation_timeout")

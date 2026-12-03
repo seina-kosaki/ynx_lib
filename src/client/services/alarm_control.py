@@ -19,13 +19,19 @@ class ErrorItem:
     """コントローラーが返すエラー情報。
 
     Attributes:
-        code: エラーコード。
-        message: エラーメッセージ。
-        control_group: 制御グループ番号。
-        sub_code: サブコード。
-        sub_code_type: Error.SubCodeTypeのenum名。未知の値はUNKNOWN_<番号>。
-        sub_code_text: サブコード説明テキスト。
-        date: エラー発生日時（yyyy/mm/dd hh:mm:ss 形式）。
+        code (int): エラーコード。
+
+        message (str): エラーメッセージ。
+
+        control_group (int): 制御グループ番号。
+
+        sub_code (int): サブコード。
+
+        sub_code_type (str): Error.SubCodeTypeのenum名。未知の値はUNKNOWN_<番号>。
+
+        sub_code_text (str): サブコード説明テキスト。
+
+        date (str): エラー発生日時（yyyy/mm/dd hh:mm:ss 形式）。
             コントローラーが返した文字列をそのまま保持し、日時変換はしない。
     """
 
@@ -43,14 +49,21 @@ class AlarmItem:
     """コントローラーが返すアラーム情報。
 
     Attributes:
-        code: アラームコード。
-        message: アラームメッセージ。
-        control_group: 制御グループ番号。
-        sub_code: サブコード。
-        sub_code_type: Alarm.SubCodeTypeのenum名。未知の値はUNKNOWN_<番号>。
-        sub_code_text: サブコード説明テキスト。
-        optional_text: オプションテキスト（タスク番号など）。
-        date: アラーム発生日時（yyyy/mm/dd hh:mm:ss 形式）。
+        code (int): アラームコード。
+
+        message (str): アラームメッセージ。
+
+        control_group (int): 制御グループ番号。
+
+        sub_code (int): サブコード。
+
+        sub_code_type (str): Alarm.SubCodeTypeのenum名。未知の値はUNKNOWN_<番号>。
+
+        sub_code_text (str): サブコード説明テキスト。
+
+        optional_text (str): オプションテキスト（タスク番号など）。
+
+        date (str): アラーム発生日時（yyyy/mm/dd hh:mm:ss 形式）。
             コントローラーが返した文字列をそのまま保持し、日時変換はしない。
     """
 
@@ -74,10 +87,13 @@ class GetAlarmErrorResponse(APIResponse):
         status (StatusCode): 応答ステータス。codeはコントローラーのstatus番号、
             nameはGetAlarmErrorResponse.Statusのenum名。
             未知の番号はUNKNOWN_STATUS_<番号>という名前で保持する。
+
         timestamp (int | None): 応答時刻（ミリ秒単位のUNIX時刻または
             コントローラー内部時刻）。timestamp未設定時はNone。
+
         errors (list[ErrorItem]): 応答のerrorsを順序どおりに格納した一覧。
             各項目の内容はErrorItemを参照。項目がなければ空リスト。
+
         alarms (list[AlarmItem]): 応答のalarmsを順序どおりに格納した一覧。
             各項目の内容はAlarmItemを参照。項目がなければ空リスト。
     """
@@ -108,6 +124,7 @@ class ClearAlarmErrorResponse(APIResponse):
         status (StatusCode): クリア結果。codeはコントローラーのstatus番号、
             nameはClearAlarmErrorResponse.Statusのenum名。
             未知の番号はUNKNOWN_STATUS_<番号>という名前で保持する。
+
         timestamp (int | None): 応答時刻（ミリ秒単位のUNIX時刻または
             コントローラー内部時刻）。timestamp未設定時はNone。
     """
@@ -132,6 +149,7 @@ class SetAlarmResponse(APIResponse):
         status (StatusCode): 設定結果。codeはコントローラーのstatus番号、
             nameはSetAlarmResponse.Statusのenum名。
             未知の番号はUNKNOWN_STATUS_<番号>という名前で保持する。
+
         timestamp (int | None): 応答時刻（ミリ秒単位のUNIX時刻または
             コントローラー内部時刻）。timestamp未設定時はNone。
     """
@@ -247,7 +265,8 @@ class AlarmControlAPI:
         """APIのstubを初期化する。
 
         Args:
-            channel: コントローラーへのgRPC通信チャネル。
+            channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
+
         """
         self.stub = alarm_api_pb2_grpc.AlarmControlServiceStub(channel)
 
@@ -257,7 +276,7 @@ class AlarmControlAPI:
         """アラームエラーをクリアする。
 
         Args:
-            timeout (float | None): gRPC通信timeout秒。Noneの場合は無制限。
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
 
         Returns:
             ClearAlarmErrorResponse: status (StatusCode)にクリア結果の番号と
@@ -288,7 +307,7 @@ class AlarmControlAPI:
         """アラームエラー情報を取得する。
 
         Args:
-            timeout (float | None): gRPC通信timeout秒。Noneの場合は無制限。
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
 
         Returns:
             GetAlarmErrorResponse: 次のフィールドを持つ応答。
@@ -365,9 +384,12 @@ class AlarmControlAPI:
 
         Args:
             alarm_code (int): 8000〜8999のアラームコード。
-            alarm_message (str): UTF-8で32バイト以下のメッセージ。
+
+            alarm_message (str): UTF-8で32バイト以下のアラームメッセージ。
+
             sub_code (int): 0〜255のサブコード。
-            timeout (float | None): gRPC通信timeout秒。Noneの場合は無制限。
+
+            timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
 
         Returns:
             SetAlarmResponse: status (StatusCode)に設定結果の番号とenum名、

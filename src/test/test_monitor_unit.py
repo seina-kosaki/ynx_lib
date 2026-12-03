@@ -30,7 +30,7 @@ from src.client.services.realtime_monitor import (
     GetFeedbackTorqueStreamResponse,
 )
 from src.client.types.position import PositionType, TorqueUnit
-from src.client.types.common import StatusCode, Timestamp
+from src.client.types.common import StatusCode
 from src.gen import monitor_api_pb2, timestamp_pb2, position_types_pb2
 
 
@@ -266,7 +266,7 @@ class TestGetPulse:
         assert isinstance(response, GetPulseResponse)
         assert response.pulse_pos.pos == [1, 2, 3, 4, 5, 6]
         assert response.status == StatusCode(code=1, name="STATUS_SUCCESS")
-        assert response.timestamp == Timestamp(time=100)
+        assert response.timestamp == 100
         assert api.stub.call == 1.5
 
     def test_get_pulse_no_timeout(self, api):
@@ -293,7 +293,7 @@ class TestGetPulse:
         api.stub.GetPulse = lambda req, timeout=None: response
         result = api.get_pulse(group_no=0)
         assert result.status == StatusCode(code=status, name=name)
-        assert result.timestamp == Timestamp(time=100)
+        assert result.timestamp == 100
         assert result.pulse_pos.pos == [1, 2, 3, 4, 5, 6]
 
     def test_get_pulse_transport_error(self, api):
