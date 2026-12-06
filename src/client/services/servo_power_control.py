@@ -1,6 +1,7 @@
 import os
 import sys
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import grpc
 
@@ -12,8 +13,7 @@ from ..exceptions import YNXTransportError, YNXValidationError
 from ..types.common import APIResponse, StatusCode
 
 
-@dataclass(frozen=True)
-class PowerOnServosResponse(APIResponse):
+class PowerOnServosResponse(NamedTuple):
     """サーボ電源投入応答。
 
     Attributes:
@@ -21,10 +21,11 @@ class PowerOnServosResponse(APIResponse):
 
         timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
     """
+    status: StatusCode
+    timestamp: int | None
 
 
-@dataclass(frozen=True)
-class PowerOffServosResponse(APIResponse):
+class PowerOffServosResponse(NamedTuple):
     """サーボ電源遮断応答。
 
     Attributes:
@@ -32,6 +33,8 @@ class PowerOffServosResponse(APIResponse):
 
         timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
     """
+    status: StatusCode
+    timestamp: int | None
 
 
 def _call(method_name, rpc, request, timeout):

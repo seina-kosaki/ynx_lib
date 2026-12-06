@@ -131,7 +131,7 @@ def test_firmware_version_and_unknown_controller_type(api):
     proto.ClearField("version")
     result = api.get_firmware_version()
     assert type(result.controller_type) is int and result.controller_type == 987
-    assert result.version is None
+    assert result.version == VersionFirmware(0, 0, 0, 0)
 
 
 def test_configuration_preserves_all_fields_on_failure(api):
@@ -182,10 +182,35 @@ def test_group_properties_oneof_and_arrays(api, selected):
 
 def test_properties_absent_and_unknown_group_type(api):
     proto = api.stub.GetGroupProperties.return_value
-    assert api.get_group_properties(1).properties is None
     proto.properties.group_type = 987
     properties = api.get_group_properties(1).properties
     assert type(properties.group_type) is int and properties.group_type == 987
+
+
+@pytest.mark.parametrize("status", [1, 2])
+def test_missing_and_explicit_empty_version_and_properties(api, status):
+    firmware = api.stub.GetFirmwareVersion.return_value
+    group = api.stub.GetGroupProperties.return_value
+    firmware.status = group.status = status
+    firmware.ClearField("timestamp")
+    group.ClearField("timestamp")
+    assert not firmware.HasField("version") and not group.HasField("properties")
+    version = api.get_firmware_version()
+    properties = api.get_group_properties(1)
+    assert version.status.code == status and properties.status.code == status
+    assert version.timestamp is None and properties.timestamp is None
+    assert type(version.version) is VersionFirmware
+    assert version.version == VersionFirmware(0, 0, 0, 0)
+    assert type(properties.properties) is GroupProperties
+    assert properties.properties == GroupProperties(
+        "", GroupType.UNSPECIFIED, None, None, None, 0, 0, [], 0.0, 0.0, [], [], []
+    )
+    assert not firmware.HasField("version") and not group.HasField("properties")
+    firmware.version.SetInParent()
+    group.properties.SetInParent()
+    assert firmware.HasField("version") and group.HasField("properties")
+    assert api.get_firmware_version().version == version.version
+    assert api.get_group_properties(1).properties == properties.properties
 
 
 def test_calendar_values_are_not_corrected(api):

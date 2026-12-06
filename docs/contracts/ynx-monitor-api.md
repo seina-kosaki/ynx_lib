@@ -29,7 +29,7 @@
 
 各メソッドはgRPC通信の`timeout: float | None = None`を任意に受け取る。既定は無制限とする。
 
-各RPCはRPC固有レスポンス型を返す。レスポンス型は`APIResponse`を継承し、
+各RPCの応答はRPC固有の`NamedTuple`レスポンス型とし、
 `status`、`timestamp`、結果を同じオブジェクトの直下に公開する。
 汎用`value`属性やprotobufのメッセージ階層を公開しない。
 

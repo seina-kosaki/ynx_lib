@@ -52,7 +52,7 @@ def test_failure_stops_and_closes(alarm, caplog, index, failure):
     names = ("get_alarm_error", "clear_alarm_error", "set_alarm")
     method = getattr(client.alarms, names[index])
     if failure == "status":
-        object.__setattr__(responses[index], "status", StatusCode(2, "STATUS_UNKNOWN_ERROR"))
+        method.return_value = responses[index]._replace(status=StatusCode(2, "STATUS_UNKNOWN_ERROR"))
     elif failure == "validation":
         method.side_effect = YNXValidationError("入力不備")
     elif failure == "transport":

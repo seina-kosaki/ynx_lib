@@ -69,7 +69,7 @@ set_station_pos_variable(no, position, *, timeout=None)
 
 ## 応答とstatus
 
-全24のRPC固有レスポンスは`APIResponse`を継承し、`status: StatusCode`と`timestamp: int | None`を直接持つ。timestampがprotobufで不在ならNone。Set応答はこの2属性のみ。GetとStreamの結果属性は以下のとおりで、失敗statusでも受信値を保持する。各応答の分割代入順は共通属性、続いて下表のRPC固有属性順とする。
+全24のRPC固有レスポンスは`NamedTuple`であり、`status: StatusCode`と`timestamp: int | None`を直接持つ。timestampがprotobufで不在ならNone。Set応答はこの2属性のみ。GetとStreamの結果属性は以下のとおりで、失敗statusでも受信値を保持する。各応答の分割代入順は共通属性、続いて下表のRPC固有属性順とする。
 
 | Get / Stream種別 | 共通属性に加える全属性 |
 |---|---|
@@ -84,16 +84,17 @@ set_station_pos_variable(no, position, *, timeout=None)
 
 ### Cartesian応答型
 
-存在情報を保持する独自型を使用する。float値は受信値をそのまま保持する。
+選択された直交位置を独自型に変換する。float値は受信値をそのまま保持する。
 
 | 型 | 全属性 |
 |---|---|
-| `CartesianPositionData` | `pos: PositionFrame \| None`、`aux: float`、`pos_config: PosConfig \| None` |
-| `PositionFrame` | `point: PositionPoint \| None`、`orient: PositionOrientation \| None` |
-| `PositionPoint` | `x: float`、`y: float`、`z: float`（mm） |
-| `PositionOrientation` | `rx: float`、`ry: float`、`rz: float`（degree） |
+| `CartesianPositionData` | `pos: list[float]`（`[x, y, z, rx, ry, rz]`の固定6要素）、`aux: float`、`pos_config: PosConfig` |
 
-各メッセージフィールドの不在はNone。`aux`はpresenceのないスカラーなので受信値をそのまま保持し、不在と0を区別しない。`PosConfig`のenum値は既存型に従い、未知値はintで保持する。
+`pos`の順序は、protobufの`point.x`、`point.y`、`point.z`、`orient.rx`、`orient.ry`、`orient.rz`に対応する。単発取得とストリームの各応答で同じ形を使う。入力用の`CartesianPos`とは統一しない。
+
+選択済み直交位置の`pos`、`point`、`orient`が不在の場合、不在部分をprotobuf既定値として扱い、`pos`の該当要素を`0.0`にする。`pos_config`が不在なら`side=PosConfigSide.UNSPECIFIED`、`elbow=PosConfigElbow.UNSPECIFIED`、`flip=PosConfigFlip.UNSPECIFIED`、`r180`、`t180`、`s180`は各`PosConfigAngle180.UNSPECIFIED`、`ex1=False`、`ex2=False`とする。`aux`はpresenceのないスカラーであり受信値をそのまま保持し、未設定時は`0.0`。個々の入れ子が存在すれば、その受信値と不在部分の既定値をそれぞれ保持する。`PosConfig`のenum値は既存型に従い、未知値はintで保持する。statusの成否によらず同じ変換を行い、不在と実際のゼロ・空データは区別できない。直交位置のoneof自体が未選択の場合は、従来どおり`position_type`と`position`をともにNoneとする。
+
+`pos`は直交位置応答用独自型の公開属性であり、旧形式の`pos.point`や`pos.orient`へのアクセスは提供しない。この変更による旧形式との互換性は保証しない。
 
 `StatusCode`は番号とメーカー名を保持し、未知の番号の名前は`UNKNOWN_STATUS_<番号>`。全RPC共通で0 `STATUS_UNSPECIFIED`、1 `STATUS_SUCCESS`、2 `STATUS_UNKNOWN_ERROR`、3 `STATUS_NO_OUTRANGE`。追加の定義は位置Get/Streamで4 `STATUS_NOT_INITIALIZED`、String Setで4 `STATUS_STRING_LENGTH_OVER`、位置Setで4 `STATUS_POS_TYPE_UNKNOWN`・5 `STATUS_POS_TYPE_UNSUPPORTED`、RobotPos Setのみ6 `STATUS_TOOL_NO_OUTRANGE`・7 `STATUS_FRAME_AUX_NO_MISSING`・8 `STATUS_FRAME_AUX_NO_OUTRANGE`。
 
@@ -105,7 +106,8 @@ set_station_pos_variable(no, position, *, timeout=None)
 
 - 24 RPCについてモックで正しいrequest、stub、全結果属性とRPC固有レスポンス型を検証し、protobufを公開しない。
 - 各入力の型・境界・範囲外、int32/uint32、UTF-8の48バイト境界と変換不能文字、Real/rateの非有限値・float32範囲と精度変化、rateの0以下・250・超過を検証する。
-- 全位置oneofと型の対応、USERのframe_aux_no必須、None時の未設定、位置oneof未選択、Cartesianの各メッセージ不在、presenceのないスカラーの保持を検証する。
+- 全位置oneofと型の対応、USERのframe_aux_no必須、入力None時の未設定、位置oneof未選択時の`position_type`と`position`の両方のNoneを検証する。RobotPos・BasePosのGetとStreamで成功・失敗statusそれぞれについて、選択済みCartesianの`pos`、`point`、`orient`、`pos_config`を個別に不在とした場合と全て不在の場合の型・既定値、部分的に存在する値、実際のゼロ値との区別不能、既知・未知Enumの保持を検証する。選択済みpulseの空配列と受信値、presenceのないスカラーの保持も確認する。
+- RobotPos・BasePosの単発取得とストリーム各応答の選択済み直交位置について、`pos`が`list[float]`の固定6要素であり、protobufの`point.x/y/z`、`orient.rx/ry/rz`順に値を保持することを確認する。入れ子の不在・部分値は対応要素のprotobuf既定値（`0.0`）になること、`aux`と`pos_config`を維持すること、入力用`CartesianPos`とは別型であることを確認する。
 - 各RPCの成功・失敗・未知status、timestamp存在・不在、通信失敗を検証する。Streamは反復、失敗statusのyield、正常終了、cancel、with、再接続なしを検証する。
 - 自分のcancel後のCANCELLEDと同時CANCELLEDは正常終了、cancel前CANCELLEDおよびcancel後の非CANCELLEDエラーは例外とする。応答引き渡しの確定とcancelの両方の順序をモックで検証する。
 - `.pyi`の整備は当面不要。ルートexportと`py.typed`は低レイヤー完成後のパッケージ統合時に対応する。

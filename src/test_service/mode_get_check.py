@@ -21,29 +21,25 @@ def main():
         client = RCSClient()
         mode = client.mode
         status, timestamp, mode_value, remote = mode.get_mode(timeout=TIMEOUT)
+
         logger.info("API: get_mode / 応答型: GetModeResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
-        logger.info("mode: ModeType | int = %r", mode_value)
+        logger.info("mode: ModeType = %r", mode_value)
         logger.info("remote: int = %r", remote)
+        logger.info("mode.name: %s", mode_value.name)
+        logger.info("mode.value: %d", mode_value.value)
 
         status, timestamp, security_mode = mode.get_security_mode(timeout=TIMEOUT)
         logger.info("API: get_security_mode / 応答型: GetSecurityModeResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
-        logger.info("security_mode: SecurityModeType | int = %r", security_mode)
+        logger.info("security_mode: SecurityModeType = %r", security_mode)
+        logger.info("security_mode.name: %s", security_mode.name)
+        logger.info("security_mode.value: %d", security_mode.value)
 
-        response = mode.get_security_mode(timeout=TIMEOUT)
-        security_mode = response.security_mode
-
-        if isinstance(security_mode, SecurityModeType):
-            logger.info("名前: %s", security_mode.name)
-            logger.info("数値: %d", security_mode.value)
-
-            if security_mode == SecurityModeType.EDIT:
-                logger.info("編集モードです")
-        else:
-            logger.warning("未知のモード番号: %d", security_mode)
+        if security_mode == SecurityModeType.EDIT:
+            logger.info("編集モードです")
 
         return 0
     except KeyboardInterrupt:

@@ -1,8 +1,9 @@
 import math
 import os
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Generic, Iterator, TypeVar
+from typing import Generic, NamedTuple, TypeVar
 
 import grpc
 
@@ -12,10 +13,16 @@ from gen import variable_api_pb2, variable_api_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
 from ..types._position_conversion import _position_data
-from ..types.common import APIResponse, StatusCode
+from ..types.common import StatusCode
 from ..types.position import (
-    CartesianPos, PosConfig, PosConfigAngle180, PosConfigElbow, PosConfigFlip,
-    PosConfigSide, PositionType, PulsePos,
+    CartesianPos,
+    PosConfig,
+    PosConfigAngle180,
+    PosConfigElbow,
+    PosConfigFlip,
+    PosConfigSide,
+    PositionType,
+    PulsePos,
 )
 from ._stream_cancellation import StreamCancellation
 from ._stream_validation import _FLOAT32_MAX, validate_rate
@@ -57,37 +64,36 @@ class PositionOrientation:
 
 @dataclass(frozen=True)
 class PositionFrame:
-    """位置変数のフレーム。応答にない成分はNone。
+    """位置変数のフレーム。不在の成分はprotobuf既定値。
 
     Attributes:
-        point (PositionPoint | None): 並進成分。応答にない場合はNone。
+        point (PositionPoint): 並進成分。応答にない場合は各値0.0。
 
-        orient (PositionOrientation | None): 姿勢成分。応答にない場合はNone。
+        orient (PositionOrientation): 姿勢成分。応答にない場合は各値0.0。
     """
 
-    point: PositionPoint | None
-    orient: PositionOrientation | None
+    point: PositionPoint
+    orient: PositionOrientation
 
 
 @dataclass(frozen=True)
 class CartesianPositionData:
-    """位置変数の直交座標。応答にないフレームや位置設定はNone。
+    """位置変数の直交座標。不在のフレームや位置設定はprotobuf既定値。
 
     Attributes:
-        pos (PositionFrame | None): 位置フレーム。応答にない場合はNone。
+        pos (list[float]): [x, y, z, rx, ry, rz]の順。応答にない成分は0.0。
 
         aux (float): 補助軸の値。未設定と0を区別せず受信値を保持する。
 
-        pos_config (PosConfig | None): 位置設定。応答にない場合はNone。
+        pos_config (PosConfig): 位置設定。応答にない場合はprotobuf既定値。
     """
 
-    pos: PositionFrame | None
+    pos: list[float]
     aux: float
-    pos_config: PosConfig | None
+    pos_config: PosConfig
 
 
-@dataclass(frozen=True)
-class GetByteVariableResponse(APIResponse):
+class GetByteVariableResponse(NamedTuple):
     """BYTE変数の単発取得応答。
 
     Attributes:
@@ -98,11 +104,12 @@ class GetByteVariableResponse(APIResponse):
         value (int): コントローラーから取得したBYTE変数値。
     """
 
+    status: StatusCode
+    timestamp: int | None
     value: int
 
 
-@dataclass(frozen=True)
-class GetByteVariableStreamResponse(APIResponse):
+class GetByteVariableStreamResponse(NamedTuple):
     """BYTE変数ストリームの各応答。
 
     Attributes:
@@ -113,11 +120,12 @@ class GetByteVariableStreamResponse(APIResponse):
         value (int): コントローラーから取得したBYTE変数値。
     """
 
+    status: StatusCode
+    timestamp: int | None
     value: int
 
 
-@dataclass(frozen=True)
-class GetIntegerVariableResponse(APIResponse):
+class GetIntegerVariableResponse(NamedTuple):
     """INTEGER変数の単発取得応答。
 
     Attributes:
@@ -128,11 +136,12 @@ class GetIntegerVariableResponse(APIResponse):
         value (int): コントローラーから取得したINTEGER変数値。
     """
 
+    status: StatusCode
+    timestamp: int | None
     value: int
 
 
-@dataclass(frozen=True)
-class GetIntegerVariableStreamResponse(APIResponse):
+class GetIntegerVariableStreamResponse(NamedTuple):
     """INTEGER変数ストリームの各応答。
 
     Attributes:
@@ -143,11 +152,12 @@ class GetIntegerVariableStreamResponse(APIResponse):
         value (int): コントローラーから取得したINTEGER変数値。
     """
 
+    status: StatusCode
+    timestamp: int | None
     value: int
 
 
-@dataclass(frozen=True)
-class GetDoubleVariableResponse(APIResponse):
+class GetDoubleVariableResponse(NamedTuple):
     """DOUBLE変数の単発取得応答。
 
     Attributes:
@@ -159,11 +169,12 @@ class GetDoubleVariableResponse(APIResponse):
             公開型はint。
     """
 
+    status: StatusCode
+    timestamp: int | None
     value: int
 
 
-@dataclass(frozen=True)
-class GetDoubleVariableStreamResponse(APIResponse):
+class GetDoubleVariableStreamResponse(NamedTuple):
     """DOUBLE変数ストリームの各応答。
 
     Attributes:
@@ -175,11 +186,12 @@ class GetDoubleVariableStreamResponse(APIResponse):
             公開型はint。
     """
 
+    status: StatusCode
+    timestamp: int | None
     value: int
 
 
-@dataclass(frozen=True)
-class GetRealVariableResponse(APIResponse):
+class GetRealVariableResponse(NamedTuple):
     """REAL変数の単発取得応答。
 
     Attributes:
@@ -190,11 +202,12 @@ class GetRealVariableResponse(APIResponse):
         value (float): コントローラーから取得したREAL変数値。
     """
 
+    status: StatusCode
+    timestamp: int | None
     value: float
 
 
-@dataclass(frozen=True)
-class GetRealVariableStreamResponse(APIResponse):
+class GetRealVariableStreamResponse(NamedTuple):
     """REAL変数ストリームの各応答。
 
     Attributes:
@@ -205,11 +218,12 @@ class GetRealVariableStreamResponse(APIResponse):
         value (float): コントローラーから取得したREAL変数値。
     """
 
+    status: StatusCode
+    timestamp: int | None
     value: float
 
 
-@dataclass(frozen=True)
-class GetStringVariableResponse(APIResponse):
+class GetStringVariableResponse(NamedTuple):
     """STRING変数の単発取得応答。
 
     Attributes:
@@ -220,11 +234,12 @@ class GetStringVariableResponse(APIResponse):
         value (str): コントローラーから取得したSTRING変数値。
     """
 
+    status: StatusCode
+    timestamp: int | None
     value: str
 
 
-@dataclass(frozen=True)
-class GetStringVariableStreamResponse(APIResponse):
+class GetStringVariableStreamResponse(NamedTuple):
     """STRING変数ストリームの各応答。
 
     Attributes:
@@ -235,11 +250,12 @@ class GetStringVariableStreamResponse(APIResponse):
         value (str): コントローラーから取得したSTRING変数値。
     """
 
+    status: StatusCode
+    timestamp: int | None
     value: str
 
 
-@dataclass(frozen=True)
-class GetRobotPosVariableResponse(APIResponse):
+class GetRobotPosVariableResponse(NamedTuple):
     """ロボット位置変数の単発取得応答。
 
     位置oneofが未選択ならposition_typeとpositionはともにNone。
@@ -258,14 +274,15 @@ class GetRobotPosVariableResponse(APIResponse):
         frame_aux_no (int): 補助座標フレーム番号。未設定と0を区別しない。
     """
 
+    status: StatusCode
+    timestamp: int | None
     position_type: PositionType | None
     position: PulsePos | CartesianPositionData | None
     tool_no: int
     frame_aux_no: int
 
 
-@dataclass(frozen=True)
-class GetRobotPosVariableStreamResponse(APIResponse):
+class GetRobotPosVariableStreamResponse(NamedTuple):
     """ロボット位置変数ストリームの各応答。
 
     位置oneofが未選択ならposition_typeとpositionはともにNone。
@@ -284,14 +301,15 @@ class GetRobotPosVariableStreamResponse(APIResponse):
         frame_aux_no (int): 補助座標フレーム番号。未設定と0を区別しない。
     """
 
+    status: StatusCode
+    timestamp: int | None
     position_type: PositionType | None
     position: PulsePos | CartesianPositionData | None
     tool_no: int
     frame_aux_no: int
 
 
-@dataclass(frozen=True)
-class GetBasePosVariableResponse(APIResponse):
+class GetBasePosVariableResponse(NamedTuple):
     """ベース位置変数の単発取得応答。
 
     位置oneofが未選択ならposition_typeとpositionはともにNone。
@@ -306,12 +324,13 @@ class GetBasePosVariableResponse(APIResponse):
         position (PulsePos | CartesianPositionData | None): 取得位置データ。
     """
 
+    status: StatusCode
+    timestamp: int | None
     position_type: PositionType | None
     position: PulsePos | CartesianPositionData | None
 
 
-@dataclass(frozen=True)
-class GetBasePosVariableStreamResponse(APIResponse):
+class GetBasePosVariableStreamResponse(NamedTuple):
     """ベース位置変数ストリームの各応答。
 
     位置oneofが未選択ならposition_typeとpositionはともにNone。
@@ -326,12 +345,13 @@ class GetBasePosVariableStreamResponse(APIResponse):
         position (PulsePos | CartesianPositionData | None): 取得位置データ。
     """
 
+    status: StatusCode
+    timestamp: int | None
     position_type: PositionType | None
     position: PulsePos | CartesianPositionData | None
 
 
-@dataclass(frozen=True)
-class GetStationPosVariableResponse(APIResponse):
+class GetStationPosVariableResponse(NamedTuple):
     """ステーション位置変数の単発取得応答。
 
     位置oneofが未選択ならposition_typeとpositionはともにNone。
@@ -346,12 +366,13 @@ class GetStationPosVariableResponse(APIResponse):
         position (PulsePos | None): 取得したパルス位置。
     """
 
+    status: StatusCode
+    timestamp: int | None
     position_type: PositionType | None
     position: PulsePos | None
 
 
-@dataclass(frozen=True)
-class GetStationPosVariableStreamResponse(APIResponse):
+class GetStationPosVariableStreamResponse(NamedTuple):
     """ステーション位置変数ストリームの各応答。
 
     位置oneofが未選択ならposition_typeとpositionはともにNone。
@@ -366,12 +387,13 @@ class GetStationPosVariableStreamResponse(APIResponse):
         position (PulsePos | None): 取得したパルス位置。
     """
 
+    status: StatusCode
+    timestamp: int | None
     position_type: PositionType | None
     position: PulsePos | None
 
 
-@dataclass(frozen=True)
-class SetByteVariableResponse(APIResponse):
+class SetByteVariableResponse(NamedTuple):
     """BYTE変数の書き込み応答。
 
     Attributes:
@@ -380,11 +402,11 @@ class SetByteVariableResponse(APIResponse):
         timestamp (int | None): 応答時刻。応答にない場合はNone。
     """
 
-    pass
+    status: StatusCode
+    timestamp: int | None
 
 
-@dataclass(frozen=True)
-class SetIntegerVariableResponse(APIResponse):
+class SetIntegerVariableResponse(NamedTuple):
     """INTEGER変数の書き込み応答。
 
     Attributes:
@@ -393,11 +415,11 @@ class SetIntegerVariableResponse(APIResponse):
         timestamp (int | None): 応答時刻。応答にない場合はNone。
     """
 
-    pass
+    status: StatusCode
+    timestamp: int | None
 
 
-@dataclass(frozen=True)
-class SetDoubleVariableResponse(APIResponse):
+class SetDoubleVariableResponse(NamedTuple):
     """DOUBLE変数の書き込み応答。
 
     Attributes:
@@ -406,11 +428,11 @@ class SetDoubleVariableResponse(APIResponse):
         timestamp (int | None): 応答時刻。応答にない場合はNone。
     """
 
-    pass
+    status: StatusCode
+    timestamp: int | None
 
 
-@dataclass(frozen=True)
-class SetRealVariableResponse(APIResponse):
+class SetRealVariableResponse(NamedTuple):
     """REAL変数の書き込み応答。
 
     Attributes:
@@ -419,11 +441,11 @@ class SetRealVariableResponse(APIResponse):
         timestamp (int | None): 応答時刻。応答にない場合はNone。
     """
 
-    pass
+    status: StatusCode
+    timestamp: int | None
 
 
-@dataclass(frozen=True)
-class SetStringVariableResponse(APIResponse):
+class SetStringVariableResponse(NamedTuple):
     """STRING変数の書き込み応答。
 
     Attributes:
@@ -432,11 +454,11 @@ class SetStringVariableResponse(APIResponse):
         timestamp (int | None): 応答時刻。応答にない場合はNone。
     """
 
-    pass
+    status: StatusCode
+    timestamp: int | None
 
 
-@dataclass(frozen=True)
-class SetRobotPosVariableResponse(APIResponse):
+class SetRobotPosVariableResponse(NamedTuple):
     """ロボット位置変数の書き込み応答。
 
     Attributes:
@@ -445,11 +467,11 @@ class SetRobotPosVariableResponse(APIResponse):
         timestamp (int | None): 応答時刻。応答にない場合はNone。
     """
 
-    pass
+    status: StatusCode
+    timestamp: int | None
 
 
-@dataclass(frozen=True)
-class SetBasePosVariableResponse(APIResponse):
+class SetBasePosVariableResponse(NamedTuple):
     """ベース位置変数の書き込み応答。
 
     Attributes:
@@ -458,11 +480,11 @@ class SetBasePosVariableResponse(APIResponse):
         timestamp (int | None): 応答時刻。応答にない場合はNone。
     """
 
-    pass
+    status: StatusCode
+    timestamp: int | None
 
 
-@dataclass(frozen=True)
-class SetStationPosVariableResponse(APIResponse):
+class SetStationPosVariableResponse(NamedTuple):
     """ステーション位置変数の書き込み応答。
 
     Attributes:
@@ -471,12 +493,15 @@ class SetStationPosVariableResponse(APIResponse):
         timestamp (int | None): 応答時刻。応答にない場合はNone。
     """
 
-    pass
+    status: StatusCode
+    timestamp: int | None
 
 
 def _integer(value, name, minimum, maximum):
     if type(value) is not int or not minimum <= value <= maximum:
-        raise YNXValidationError(f"{name} は{minimum}〜{maximum}のint型で指定してください")
+        raise YNXValidationError(
+            f"{name} は{minimum}〜{maximum}のint型で指定してください"
+        )
 
 
 def _int32(value, name):
@@ -484,7 +509,9 @@ def _int32(value, name):
 
 
 def _timeout(value):
-    if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
+    if value is not None and (
+        isinstance(value, bool) or not isinstance(value, (int, float))
+    ):
         raise YNXValidationError("timeout は数値またはNoneで指定してください")
 
 
@@ -501,7 +528,9 @@ def _string(value):
     try:
         encoded = value.encode("utf-8")
     except UnicodeEncodeError as exc:
-        raise YNXValidationError("value はUTF-8で表現できる文字列で指定してください") from exc
+        raise YNXValidationError(
+            "value はUTF-8で表現できる文字列で指定してください"
+        ) from exc
     if len(encoded) > 48:
         raise YNXValidationError("value はUTF-8で48バイト以内にしてください")
 
@@ -542,27 +571,26 @@ def _enum(enum_type, value):
 
 
 def _cartesian(value):
-    pos = None
-    if value.HasField("pos"):
-        frame = value.pos
-        point = PositionPoint(frame.point.x, frame.point.y, frame.point.z) if frame.HasField("point") else None
-        orient = (
-            PositionOrientation(frame.orient.rx, frame.orient.ry, frame.orient.rz)
-            if frame.HasField("orient") else None
-        )
-        pos = PositionFrame(point, orient)
-    config = None
-    if value.HasField("pos_config"):
-        source = value.pos_config
-        config = PosConfig(
-            _enum(PosConfigSide, source.side),
-            _enum(PosConfigElbow, source.elbow),
-            _enum(PosConfigFlip, source.flip),
-            _enum(PosConfigAngle180, source.r180),
-            _enum(PosConfigAngle180, source.t180),
-            _enum(PosConfigAngle180, source.s180),
-            source.ex1, source.ex2,
-        )
+    frame = value.pos
+    pos = [
+        frame.point.x,
+        frame.point.y,
+        frame.point.z,
+        frame.orient.rx,
+        frame.orient.ry,
+        frame.orient.rz,
+    ]
+    source = value.pos_config
+    config = PosConfig(
+        _enum(PosConfigSide, source.side),
+        _enum(PosConfigElbow, source.elbow),
+        _enum(PosConfigFlip, source.flip),
+        _enum(PosConfigAngle180, source.r180),
+        _enum(PosConfigAngle180, source.t180),
+        _enum(PosConfigAngle180, source.s180),
+        source.ex1,
+        source.ex2,
+    )
     return CartesianPositionData(pos, value.aux, config)
 
 
@@ -578,7 +606,9 @@ def _position(response):
         "tool": PositionType.TOOL,
     }[field]
     value = getattr(response, field)
-    return position_type, PulsePos(list(value.pos)) if field == "pulse" else _cartesian(value)
+    return position_type, PulsePos(list(value.pos)) if field == "pulse" else _cartesian(
+        value
+    )
 
 
 def _result(response, rpc, response_type, kind):
@@ -609,10 +639,10 @@ class VariableStream(Generic[T], Iterator[T]):
         self._finished = False
         self._started = False
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[T]:
         return self
 
-    def __next__(self):
+    def __next__(self) -> T:
         if self._finished or (self._cancellation.is_cancelled() and not self._started):
             raise StopIteration
         self._started = True
@@ -623,7 +653,10 @@ class VariableStream(Generic[T], Iterator[T]):
             raise
         except grpc.RpcError as exc:
             self._finished = True
-            if self._cancellation.is_cancelled() and exc.code() == grpc.StatusCode.CANCELLED:
+            if (
+                self._cancellation.is_cancelled()
+                and exc.code() == grpc.StatusCode.CANCELLED
+            ):
                 raise StopIteration from exc
             raise _transport_error(self._rpc, exc) from exc
         if self._cancellation.is_cancelled():
@@ -693,18 +726,35 @@ class VariableAPI:
         response = _call(rpc, getattr(self.stub, rpc), request, timeout)
         return _result(response, rpc, response_type, "set")
 
-    def _set_position(self, rpc, no, position_type, position, timeout, response_type,
-                      *, tool_no=None, frame_aux_no=None):
+    def _set_position(
+        self,
+        rpc,
+        no,
+        position_type,
+        position,
+        timeout,
+        response_type,
+        *,
+        tool_no=None,
+        frame_aux_no=None,
+    ):
         _int32(no, "no")
         _timeout(timeout)
         allowed = {
-            "SetRobotPosVariable": (PositionType.PULSE, PositionType.BASE, PositionType.ROBOT,
-                                    PositionType.USER, PositionType.TOOL),
+            "SetRobotPosVariable": (
+                PositionType.PULSE,
+                PositionType.BASE,
+                PositionType.ROBOT,
+                PositionType.USER,
+                PositionType.TOOL,
+            ),
             "SetBasePosVariable": (PositionType.PULSE, PositionType.BASE),
             "SetStationPosVariable": (PositionType.PULSE,),
         }[rpc]
         if not isinstance(position_type, PositionType) or position_type not in allowed:
-            raise YNXValidationError("position_type は対応するPositionTypeで指定してください")
+            raise YNXValidationError(
+                "position_type は対応するPositionTypeで指定してください"
+            )
         if rpc == "SetRobotPosVariable":
             _int32(tool_no, "tool_no")
             if frame_aux_no is not None:
@@ -721,7 +771,9 @@ class VariableAPI:
         response = _call(rpc, getattr(self.stub, rpc), request, timeout)
         return _result(response, rpc, response_type, "set")
 
-    def get_byte_variable(self, no: int, timeout: float | None = None) -> GetByteVariableResponse:
+    def get_byte_variable(
+        self, no: int, timeout: float | None = None
+    ) -> GetByteVariableResponse:
         """指定番号のバイト型変数を取得する。
 
         Args:
@@ -738,9 +790,13 @@ class VariableAPI:
 
                 value (int): 取得したBYTE変数値。
         """
-        return self._get("GetByteVariable", no, timeout, GetByteVariableResponse, "scalar")
+        return self._get(
+            "GetByteVariable", no, timeout, GetByteVariableResponse, "scalar"
+        )
 
-    def get_byte_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetByteVariableStreamResponse]:
+    def get_byte_variable_stream(
+        self, no: int, rate: float, timeout: float | None = None
+    ) -> VariableStream[GetByteVariableStreamResponse]:
         """指定番号のバイト型変数を連続取得する。
 
         Args:
@@ -760,9 +816,18 @@ class VariableAPI:
 
                 value (int): 取得したBYTE変数値。
         """
-        return self._stream("GetByteVariableStream", no, rate, timeout, GetByteVariableStreamResponse, "scalar")
+        return self._stream(
+            "GetByteVariableStream",
+            no,
+            rate,
+            timeout,
+            GetByteVariableStreamResponse,
+            "scalar",
+        )
 
-    def set_byte_variable(self, no: int, value: int, timeout: float | None = None) -> SetByteVariableResponse:
+    def set_byte_variable(
+        self, no: int, value: int, timeout: float | None = None
+    ) -> SetByteVariableResponse:
         """指定番号のバイト型変数を設定する。
 
         Args:
@@ -781,7 +846,9 @@ class VariableAPI:
         """
         return self._set("SetByteVariable", no, value, timeout, SetByteVariableResponse)
 
-    def get_integer_variable(self, no: int, timeout: float | None = None) -> GetIntegerVariableResponse:
+    def get_integer_variable(
+        self, no: int, timeout: float | None = None
+    ) -> GetIntegerVariableResponse:
         """指定番号の整数変数を取得する。
 
         Args:
@@ -798,9 +865,13 @@ class VariableAPI:
 
                 value (int): 取得したINTEGER変数値。
         """
-        return self._get("GetIntegerVariable", no, timeout, GetIntegerVariableResponse, "scalar")
+        return self._get(
+            "GetIntegerVariable", no, timeout, GetIntegerVariableResponse, "scalar"
+        )
 
-    def get_integer_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetIntegerVariableStreamResponse]:
+    def get_integer_variable_stream(
+        self, no: int, rate: float, timeout: float | None = None
+    ) -> VariableStream[GetIntegerVariableStreamResponse]:
         """指定番号の整数変数を連続取得する。
 
         Args:
@@ -820,9 +891,18 @@ class VariableAPI:
 
                 value (int): 取得したINTEGER変数値。
         """
-        return self._stream("GetIntegerVariableStream", no, rate, timeout, GetIntegerVariableStreamResponse, "scalar")
+        return self._stream(
+            "GetIntegerVariableStream",
+            no,
+            rate,
+            timeout,
+            GetIntegerVariableStreamResponse,
+            "scalar",
+        )
 
-    def set_integer_variable(self, no: int, value: int, timeout: float | None = None) -> SetIntegerVariableResponse:
+    def set_integer_variable(
+        self, no: int, value: int, timeout: float | None = None
+    ) -> SetIntegerVariableResponse:
         """指定番号の整数変数を設定する。
 
         Args:
@@ -839,9 +919,13 @@ class VariableAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
         """
-        return self._set("SetIntegerVariable", no, value, timeout, SetIntegerVariableResponse)
+        return self._set(
+            "SetIntegerVariable", no, value, timeout, SetIntegerVariableResponse
+        )
 
-    def get_double_variable(self, no: int, timeout: float | None = None) -> GetDoubleVariableResponse:
+    def get_double_variable(
+        self, no: int, timeout: float | None = None
+    ) -> GetDoubleVariableResponse:
         """指定番号の二重変数を取得する。戻り値のvalueは整数。
 
         Args:
@@ -858,9 +942,13 @@ class VariableAPI:
 
                 value (int): 取得したDOUBLE変数値。公開型はint。
         """
-        return self._get("GetDoubleVariable", no, timeout, GetDoubleVariableResponse, "scalar")
+        return self._get(
+            "GetDoubleVariable", no, timeout, GetDoubleVariableResponse, "scalar"
+        )
 
-    def get_double_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetDoubleVariableStreamResponse]:
+    def get_double_variable_stream(
+        self, no: int, rate: float, timeout: float | None = None
+    ) -> VariableStream[GetDoubleVariableStreamResponse]:
         """指定番号の二重変数を整数値として連続取得する。
 
         Args:
@@ -880,9 +968,18 @@ class VariableAPI:
 
                 value (int): 取得したDOUBLE変数値。公開型はint。
         """
-        return self._stream("GetDoubleVariableStream", no, rate, timeout, GetDoubleVariableStreamResponse, "scalar")
+        return self._stream(
+            "GetDoubleVariableStream",
+            no,
+            rate,
+            timeout,
+            GetDoubleVariableStreamResponse,
+            "scalar",
+        )
 
-    def set_double_variable(self, no: int, value: int, timeout: float | None = None) -> SetDoubleVariableResponse:
+    def set_double_variable(
+        self, no: int, value: int, timeout: float | None = None
+    ) -> SetDoubleVariableResponse:
         """指定番号の二重変数に整数値を設定する。
 
         Args:
@@ -899,9 +996,13 @@ class VariableAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
         """
-        return self._set("SetDoubleVariable", no, value, timeout, SetDoubleVariableResponse)
+        return self._set(
+            "SetDoubleVariable", no, value, timeout, SetDoubleVariableResponse
+        )
 
-    def get_real_variable(self, no: int, timeout: float | None = None) -> GetRealVariableResponse:
+    def get_real_variable(
+        self, no: int, timeout: float | None = None
+    ) -> GetRealVariableResponse:
         """指定番号の実変数を取得する。
 
         Args:
@@ -918,9 +1019,13 @@ class VariableAPI:
 
                 value (float): 取得したREAL変数値。
         """
-        return self._get("GetRealVariable", no, timeout, GetRealVariableResponse, "scalar")
+        return self._get(
+            "GetRealVariable", no, timeout, GetRealVariableResponse, "scalar"
+        )
 
-    def get_real_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetRealVariableStreamResponse]:
+    def get_real_variable_stream(
+        self, no: int, rate: float, timeout: float | None = None
+    ) -> VariableStream[GetRealVariableStreamResponse]:
         """指定番号の実変数を連続取得する。
 
         Args:
@@ -940,9 +1045,18 @@ class VariableAPI:
 
                 value (float): 取得したREAL変数値。
         """
-        return self._stream("GetRealVariableStream", no, rate, timeout, GetRealVariableStreamResponse, "scalar")
+        return self._stream(
+            "GetRealVariableStream",
+            no,
+            rate,
+            timeout,
+            GetRealVariableStreamResponse,
+            "scalar",
+        )
 
-    def set_real_variable(self, no: int, value: float, timeout: float | None = None) -> SetRealVariableResponse:
+    def set_real_variable(
+        self, no: int, value: float, timeout: float | None = None
+    ) -> SetRealVariableResponse:
         """指定番号の実変数を設定する。
 
         Args:
@@ -961,7 +1075,9 @@ class VariableAPI:
         """
         return self._set("SetRealVariable", no, value, timeout, SetRealVariableResponse)
 
-    def get_string_variable(self, no: int, timeout: float | None = None) -> GetStringVariableResponse:
+    def get_string_variable(
+        self, no: int, timeout: float | None = None
+    ) -> GetStringVariableResponse:
         """指定番号の文字列変数を取得する。
 
         Args:
@@ -978,9 +1094,13 @@ class VariableAPI:
 
                 value (str): 取得したSTRING変数値。
         """
-        return self._get("GetStringVariable", no, timeout, GetStringVariableResponse, "scalar")
+        return self._get(
+            "GetStringVariable", no, timeout, GetStringVariableResponse, "scalar"
+        )
 
-    def get_string_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetStringVariableStreamResponse]:
+    def get_string_variable_stream(
+        self, no: int, rate: float, timeout: float | None = None
+    ) -> VariableStream[GetStringVariableStreamResponse]:
         """指定番号の文字列変数を連続取得する。
 
         Args:
@@ -1000,9 +1120,18 @@ class VariableAPI:
 
                 value (str): 取得したSTRING変数値。
         """
-        return self._stream("GetStringVariableStream", no, rate, timeout, GetStringVariableStreamResponse, "scalar")
+        return self._stream(
+            "GetStringVariableStream",
+            no,
+            rate,
+            timeout,
+            GetStringVariableStreamResponse,
+            "scalar",
+        )
 
-    def set_string_variable(self, no: int, value: str, timeout: float | None = None) -> SetStringVariableResponse:
+    def set_string_variable(
+        self, no: int, value: str, timeout: float | None = None
+    ) -> SetStringVariableResponse:
         """指定番号の文字列変数を設定する。valueはUTF-8で48バイト以内。
 
         Args:
@@ -1019,9 +1148,13 @@ class VariableAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
         """
-        return self._set("SetStringVariable", no, value, timeout, SetStringVariableResponse)
+        return self._set(
+            "SetStringVariable", no, value, timeout, SetStringVariableResponse
+        )
 
-    def get_robot_pos_variable(self, no: int, timeout: float | None = None) -> GetRobotPosVariableResponse:
+    def get_robot_pos_variable(
+        self, no: int, timeout: float | None = None
+    ) -> GetRobotPosVariableResponse:
         """指定番号のロボット位置変数を取得する。
 
         Args:
@@ -1044,9 +1177,13 @@ class VariableAPI:
 
                 frame_aux_no (int): 補助座標フレーム番号。
         """
-        return self._get("GetRobotPosVariable", no, timeout, GetRobotPosVariableResponse, "robot")
+        return self._get(
+            "GetRobotPosVariable", no, timeout, GetRobotPosVariableResponse, "robot"
+        )
 
-    def get_robot_pos_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetRobotPosVariableStreamResponse]:
+    def get_robot_pos_variable_stream(
+        self, no: int, rate: float, timeout: float | None = None
+    ) -> VariableStream[GetRobotPosVariableStreamResponse]:
         """指定番号のロボット位置変数を連続取得する。
 
         Args:
@@ -1072,9 +1209,25 @@ class VariableAPI:
 
                 frame_aux_no (int): 補助座標フレーム番号。
         """
-        return self._stream("GetRobotPosVariableStream", no, rate, timeout, GetRobotPosVariableStreamResponse, "robot")
+        return self._stream(
+            "GetRobotPosVariableStream",
+            no,
+            rate,
+            timeout,
+            GetRobotPosVariableStreamResponse,
+            "robot",
+        )
 
-    def set_robot_pos_variable(self, no: int, position_type: PositionType, position: PulsePos | CartesianPos, tool_no: int, *, frame_aux_no: int | None = None, timeout: float | None = None) -> SetRobotPosVariableResponse:
+    def set_robot_pos_variable(
+        self,
+        no: int,
+        position_type: PositionType,
+        position: PulsePos | CartesianPos,
+        tool_no: int,
+        *,
+        frame_aux_no: int | None = None,
+        timeout: float | None = None,
+    ) -> SetRobotPosVariableResponse:
         """ロボット位置変数を設定する。USER座標にはframe_aux_noが必要。
 
         Args:
@@ -1097,9 +1250,20 @@ class VariableAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
         """
-        return self._set_position("SetRobotPosVariable", no, position_type, position, timeout, SetRobotPosVariableResponse, tool_no=tool_no, frame_aux_no=frame_aux_no)
+        return self._set_position(
+            "SetRobotPosVariable",
+            no,
+            position_type,
+            position,
+            timeout,
+            SetRobotPosVariableResponse,
+            tool_no=tool_no,
+            frame_aux_no=frame_aux_no,
+        )
 
-    def get_base_pos_variable(self, no: int, timeout: float | None = None) -> GetBasePosVariableResponse:
+    def get_base_pos_variable(
+        self, no: int, timeout: float | None = None
+    ) -> GetBasePosVariableResponse:
         """指定番号のベース位置変数を取得する。
 
         Args:
@@ -1118,9 +1282,13 @@ class VariableAPI:
 
                 position (PulsePos | CartesianPositionData | None): 取得位置データ。
         """
-        return self._get("GetBasePosVariable", no, timeout, GetBasePosVariableResponse, "base")
+        return self._get(
+            "GetBasePosVariable", no, timeout, GetBasePosVariableResponse, "base"
+        )
 
-    def get_base_pos_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetBasePosVariableStreamResponse]:
+    def get_base_pos_variable_stream(
+        self, no: int, rate: float, timeout: float | None = None
+    ) -> VariableStream[GetBasePosVariableStreamResponse]:
         """指定番号のベース位置変数を連続取得する。
 
         Args:
@@ -1142,9 +1310,23 @@ class VariableAPI:
 
                 position (PulsePos | CartesianPositionData | None): 取得位置データ。
         """
-        return self._stream("GetBasePosVariableStream", no, rate, timeout, GetBasePosVariableStreamResponse, "base")
+        return self._stream(
+            "GetBasePosVariableStream",
+            no,
+            rate,
+            timeout,
+            GetBasePosVariableStreamResponse,
+            "base",
+        )
 
-    def set_base_pos_variable(self, no: int, position_type: PositionType, position: PulsePos | CartesianPos, *, timeout: float | None = None) -> SetBasePosVariableResponse:
+    def set_base_pos_variable(
+        self,
+        no: int,
+        position_type: PositionType,
+        position: PulsePos | CartesianPos,
+        *,
+        timeout: float | None = None,
+    ) -> SetBasePosVariableResponse:
         """ベース位置変数にパルスまたはベース座標を設定する。
 
         Args:
@@ -1163,9 +1345,18 @@ class VariableAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
         """
-        return self._set_position("SetBasePosVariable", no, position_type, position, timeout, SetBasePosVariableResponse)
+        return self._set_position(
+            "SetBasePosVariable",
+            no,
+            position_type,
+            position,
+            timeout,
+            SetBasePosVariableResponse,
+        )
 
-    def get_station_pos_variable(self, no: int, timeout: float | None = None) -> GetStationPosVariableResponse:
+    def get_station_pos_variable(
+        self, no: int, timeout: float | None = None
+    ) -> GetStationPosVariableResponse:
         """指定番号のステーション位置変数を取得する。
 
         Args:
@@ -1184,9 +1375,17 @@ class VariableAPI:
 
                 position (PulsePos | None): 取得したパルス位置。
         """
-        return self._get("GetStationPosVariable", no, timeout, GetStationPosVariableResponse, "station")
+        return self._get(
+            "GetStationPosVariable",
+            no,
+            timeout,
+            GetStationPosVariableResponse,
+            "station",
+        )
 
-    def get_station_pos_variable_stream(self, no: int, rate: int | float, timeout: float | None = None) -> VariableStream[GetStationPosVariableStreamResponse]:
+    def get_station_pos_variable_stream(
+        self, no: int, rate: float, timeout: float | None = None
+    ) -> VariableStream[GetStationPosVariableStreamResponse]:
         """指定番号のステーション位置変数を連続取得する。
 
         Args:
@@ -1208,9 +1407,18 @@ class VariableAPI:
 
                 position (PulsePos | None): 取得したパルス位置。
         """
-        return self._stream("GetStationPosVariableStream", no, rate, timeout, GetStationPosVariableStreamResponse, "station")
+        return self._stream(
+            "GetStationPosVariableStream",
+            no,
+            rate,
+            timeout,
+            GetStationPosVariableStreamResponse,
+            "station",
+        )
 
-    def set_station_pos_variable(self, no: int, position: PulsePos, *, timeout: float | None = None) -> SetStationPosVariableResponse:
+    def set_station_pos_variable(
+        self, no: int, position: PulsePos, *, timeout: float | None = None
+    ) -> SetStationPosVariableResponse:
         """ステーション位置変数にパルス座標を設定する。
 
         Args:
@@ -1227,4 +1435,11 @@ class VariableAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
         """
-        return self._set_position("SetStationPosVariable", no, PositionType.PULSE, position, timeout, SetStationPosVariableResponse)
+        return self._set_position(
+            "SetStationPosVariable",
+            no,
+            PositionType.PULSE,
+            position,
+            timeout,
+            SetStationPosVariableResponse,
+        )

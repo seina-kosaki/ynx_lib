@@ -30,14 +30,14 @@
 各メソッドはgRPC通信の`timeout: float | None = None`を任意に受け取る。既定は無制限とする。
 Requestは空であり、必須引数はない。
 
-各RPCはRPC固有レスポンス型を返す。レスポンス型は`APIResponse`を継承し、
+各RPCはRPC固有の`NamedTuple`レスポンス型を返す。`APIResponse`は継承せず、
 `status`、`timestamp`、結果を同じオブジェクトの直下に公開する。
 汎用`value`属性やprotobufのメッセージ階層を公開しない。
 
 - `status`はメーカー応答の値を`StatusCode`として公開する。
 - `timestamp`は`int | None`とし、メーカー応答に存在しない場合は`None`とする。
-- コントローラーの`status`が失敗(`STATUS_UNKNOWN_ERROR`など)でも通常のレスポンスとして返す。
-  この場合も`mode`、`remote`、`security_mode`はレスポンスの値を下記の変換規則でそのまま返し、補正しない。
+- コントローラーの`status`が失敗(`STATUS_UNKNOWN_ERROR`など)でも、モード値が定義済みなら通常のレスポンスとして返す。
+  この場合も`mode`、`remote`、`security_mode`は下記の変換規則に従い、補正しない。
   成否は`status`で判断する。
 - gRPC接続・通信・タイムアウト失敗は`YNXTransportError`とする。API名は`ModeGetService.GetMode`形式で示す。
 - 入力の不適合は`YNXValidationError`(日本語メッセージ)とする。
@@ -78,7 +78,7 @@ Requestは空であり、必須引数はない。
 
 - 定義済みの値は対応する独自Enumメンバーへ変換する。
 - `*_UNSPECIFIED(0)`は加工せずEnumメンバー(`UNSPECIFIED`)として返す。
-- Enumに無い未知の数値は、例外にせず素の`int`で返す。
+- `mode`または`security_mode`がEnumにない数値の場合は、statusの成否にかかわらず、フィールド名と受信値を示す`ValueError`を送出する。
 - `remote`は`int`でcontrollerの値をそのまま返す。bool変換や範囲検証はせず、0/1以外でも例外にしない。
 
 ## GetMode
@@ -90,7 +90,7 @@ Requestは空であり、必須引数はない。
 
 | 引数 | 公開Python型 | 必須性 | 既定値・制約 |
 |---|---|---|---|
-| `timeout` | `float | None` | 任意 | `None`(無制限)。数値または`None`のみ許可し、`bool`は不可 |
+| `timeout` | `float \| None` | 任意 | `None`(無制限)。数値または`None`のみ許可し、`bool`は不可 |
 
 ### 出力
 
@@ -99,8 +99,8 @@ Requestは空であり、必須引数はない。
 | 属性 | 公開Python型 | 内容 |
 |---|---|---|
 | `status` | `StatusCode` | メーカーのstatus |
-| `timestamp` | `int | None` | メーカー応答時刻 |
-| `mode` | `ModeType | int` | 動作モード。未知の値は`int` |
+| `timestamp` | `int \| None` | メーカー応答時刻 |
+| `mode` | `ModeType` | 動作モード |
 | `remote` | `int` | リモート。`0`=OFF、`1`=ON(説明のみ。変換・検証しない) |
 
 ## GetSecurityMode
@@ -112,7 +112,7 @@ Requestは空であり、必須引数はない。
 
 | 引数 | 公開Python型 | 必須性 | 既定値・制約 |
 |---|---|---|---|
-| `timeout` | `float | None` | 任意 | `None`(無制限)。数値または`None`のみ許可し、`bool`は不可 |
+| `timeout` | `float \| None` | 任意 | `None`(無制限)。数値または`None`のみ許可し、`bool`は不可 |
 
 ### 出力
 
@@ -121,8 +121,8 @@ Requestは空であり、必須引数はない。
 | 属性 | 公開Python型 | 内容 |
 |---|---|---|
 | `status` | `StatusCode` | メーカーのstatus |
-| `timestamp` | `int | None` | メーカー応答時刻 |
-| `security_mode` | `SecurityModeType | int` | セキュリティモード。未知の値は`int` |
+| `timestamp` | `int \| None` | メーカー応答時刻 |
+| `security_mode` | `SecurityModeType` | セキュリティモード |
 
 ## データ項目の意味と根拠
 
@@ -136,9 +136,9 @@ Requestは空であり、必須引数はない。
 
 ## 互換性への影響(破壊的変更)
 
-- 既存`get_mode`のタプル戻り値`(status, remote, mode)`を`GetModeResponse`へ変更する。
-- `src/test/test_rsc.py`の`get_mode`呼び出しは戻り値の形が変わるため影響範囲に含める。
-- 公開型・シグネチャの変更に伴い、`py.typed`、`.pyi`、ルートexportを同期する。
+- `GetModeResponse`と`GetSecurityModeResponse`はfrozen dataclassおよび`APIResponse`継承ではなくなる。既存の属性名、分割代入順、status、timestampは維持する。`.as_tuple`は追加しない。
+- 定義外のモード値を素の`int`で返していた動作を`ValueError`に変更する。他サービスは変更しない。
+- RPC入力と通信動作は維持する。公開型情報は変更後の型と整合させる。
 
 ## 受け入れ条件
 
@@ -148,8 +148,10 @@ Requestは空であり、必須引数はない。
   - 通信失敗で`YNXTransportError`(API名`ModeGetService.GetMode`/`ModeGetService.GetSecurityMode`)となること。
   - `timeout`の型不一致(`bool`や文字列)で`YNXValidationError`となること。
   - `ModeType`、`SecurityModeType`の各Enum値と、`StatusCode`の既知の番号・名称および未知の`status`の`UNKNOWN_STATUS_<n>`。
-  - 未知の`mode`/`security_mode`値が素の`int`で返ること。
+  - 定義外の`mode`/`security_mode`値で、フィールド名と受信値を示す`ValueError`が発生すること。成功・失敗statusのいずれでも検証する。
   - `remote`が0、1、その他の値でそのまま`int`で返ること。
   - `timestamp`がない応答で`None`となること。
-- `.pyi`とルートexportが公開型・シグネチャと同期していること。
+- 応答が`NamedTuple`であり、属性アクセスと直接分割の値・順序・型が[共通応答仕様](../low-level-response-interface-spec.md#mode)に一致することをモックで確認する。
+- VS CodeのPylanceで、両メソッドの戻り値を直接分割した各変数に、順序に対応する型が表示されることを確認する。
+- [実機確認スクリプト仕様](../service-device-check-spec.md#modeget)に従い手動確認できること。実機操作は自動テストに含めない。
 

@@ -33,7 +33,7 @@ RPCはいずれも`SystemInfoService`に属する。
 
 ## 共通出力・エラー
 
-各RPCは対応する独自レスポンス型を1つ返す。全型は共通`APIResponse`メタデータとして次の属性を直下に持つ。protobuf型や汎用`value`は公開しない。
+各RPCは対応する独自の`NamedTuple`レスポンス型を1つ返す。全型は共通属性として次の属性を直下に持つ。protobuf型や汎用`value`は公開しない。
 
 | 属性 | 型 | 内容 |
 |---|---|---|
@@ -52,7 +52,7 @@ RPCはいずれも`SystemInfoService`に属する。
 |---|---|---|
 | `string_version_firmware` | `str` | ファームウェアバージョン文字列。 |
 | `controller_type` | `ControllerType \| int` | コントローラー種別。未知値は元の`int`。 |
-| `version` | `VersionFirmware \| None` | 応答中にversionメッセージが存在するとき独自型に変換し、不在なら`None`。 |
+| `version` | `VersionFirmware` | versionメッセージを独自型に変換する。不在なら全属性が`0`の`VersionFirmware`。 |
 
 `VersionFirmware`の全属性はいずれもメーカー`int32`を保持する`int`。
 
@@ -77,7 +77,7 @@ RPCはいずれも`SystemInfoService`に属する。
 
 | 属性 | 型 | 内容 |
 |---|---|---|
-| `properties` | `GroupProperties \| None` | 応答中にpropertiesメッセージが存在するとき独自型に変換し、不在なら`None`。 |
+| `properties` | `GroupProperties` | propertiesメッセージを独自型に変換する。不在時の値は下記のとおり。 |
 
 `GroupProperties`の全属性:
 
@@ -98,6 +98,8 @@ RPCはいずれも`SystemInfoService`に属する。
 | `min_axis_limits` | `list[float]` | メーカー`double`配列。最小軸限度。 |
 
 3つの番号はprotobufのoneof `no`に属する。選択された値は0でも保持し、残りを`None`とする。いずれも未選択なら全て`None`。配列は`axis_bit`でフィルターしたり長さを補正したりせず、受信した要素・順序をそのままlistで返す。
+
+properties不在時は`group_name=""`、`group_type=GroupType.UNSPECIFIED`、3つの番号はすべて`None`、`axis_num=0`、`axis_bit=0`、`axis_types=[]`、`max_linear_speed=0.0`、`max_rotational_speed=0.0`、`max_joint_speeds=[]`、`max_axis_limits=[]`、`min_axis_limits=[]`とする。statusの成否によらず同じ変換を行う。
 
 ### `GetCalendarResponse`
 
@@ -128,7 +130,7 @@ RPCはいずれも`SystemInfoService`に属する。
 - 4 RPCそれぞれのモックテストで、対応requestとtimeoutの送信、固有レスポンス型、すべての応答フィールドを確認する。
 - timeoutの省略・`None`・`int`・`float`をそのまま渡し、`bool`等の不正型を送信前に拒否する。`group_no`はint32両端とその外側、不正型（`bool`、`IntEnum`を含む）、省略時を確認する。
 - 各RPCで成功・失敗・未知statusの番号と名前を保持し、失敗statusでも例外にしない。timestampの有無と値、gRPC通信失敗とtimeout失敗時の`YNXTransportError`を確認する。
-- versionとpropertiesの有無、各oneof選択（値0を含む）と未選択、既知・未知Enum、全配列の要素と順序の保持を確認する。カレンダーの各値は補正せず返す。
+- versionとpropertiesが不在の場合、成功・失敗statusのそれぞれで上記の全既定値と型を確認し、明示的なゼロ・空データとの区別ができないことを確認する。存在時の値、各oneof選択（値0を含む）と未選択、既知・未知Enum、全配列の要素と順序を保持する。カレンダーの各値は補正せず返す。
 - 公開入出力にprotobufを露出しない。型情報の整備とワークフローは後続工程とし、`RCSClient`統合は共通契約の受け入れ条件に従う。
 - 実機確認は今回行わず、ユーザーが別途安全に実施する。今回のモック受け入れに含めず、実機確認済みとは扱わない。
 
@@ -140,5 +142,5 @@ RPCはいずれも`SystemInfoService`に属する。
 
 - [メーカー資料 §11 SystemInfoService](../../HW2481228_service_markdown/リファレンスマニュアル.md#sec-11-1-SystemInfoService): API定義§11.2、[calendar request](../../HW2481228_service_markdown/リファレンスマニュアル.md#sec-11-3-1-GetCalendarRequest)・[response](../../HW2481228_service_markdown/リファレンスマニュアル.md#sec-11-3-2-GetCalendarResponse)、[configuration request](../../HW2481228_service_markdown/リファレンスマニュアル.md#sec-11-3-3-GetConfigurationRequest)・[response](../../HW2481228_service_markdown/リファレンスマニュアル.md#sec-11-3-4-GetConfigurationResponse)、[firmware request](../../HW2481228_service_markdown/リファレンスマニュアル.md#sec-11-3-5-GetFirmwareVersionRequest)・[response](../../HW2481228_service_markdown/リファレンスマニュアル.md#sec-11-3-6-GetFirmwareVersionResponse)、[group request](../../HW2481228_service_markdown/リファレンスマニュアル.md#sec-11-3-7-GetGroupPropertiesRequest)・[response](../../HW2481228_service_markdown/リファレンスマニュアル.md#sec-11-3-8-GetGroupPropertiesResponse)。
 - [GroupProperties](../../HW2481228_service_markdown/リファレンスマニュアル.md#sec-11-3-9-GroupProperties)、[VersionFirmware](../../HW2481228_service_markdown/リファレンスマニュアル.md#sec-11-3-10-VersionFirmware)、statusとEnumは同資料§11.3.11–17、[Timestamp](../../HW2481228_service_markdown/リファレンスマニュアル.md#sec-11-3-18-Timestamp)。
-- 生成[protobuf](../../src/gen/system_info_pb2.py)・[stub](../../src/gen/system_info_pb2_grpc.py)・[timestamp定義](../../src/gen/timestamp_pb2.py)。資料のフィールド・Enum値と生成定義は一致する。timestamp、version、propertiesのメッセージ存在判定と番号oneofの選択判定はprotobuf定義に基づく。スカラーの不在を`None`に変換しない。
+- 生成[protobuf](../../src/gen/system_info_pb2.py)・[stub](../../src/gen/system_info_pb2_grpc.py)・[timestamp定義](../../src/gen/timestamp_pb2.py)。資料のフィールド・Enum値と生成定義は一致する。timestampの存在判定と番号oneofの選択判定はprotobuf定義に基づく。versionとpropertiesの不在にはprotobuf既定値を使う。
 - 対象・公開API・入力検証・変換・受け入れ条件はユーザー合意に基づく。

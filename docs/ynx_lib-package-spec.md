@@ -75,17 +75,17 @@ position = client.monitor.get_cartesian_pos(
 
 実装済みAPIの入力・応答で公開する独自データ型と列挙型を対象に、型の用途、全属性の名前・型・意味、列挙値の名前・数値を利用者が確認できるようにする。型のdocstringに記載し、VS Codeのホバーでも確認できるよう各項目を空行で区切る。
 
-利用者向けの一覧と使用例を既存文書に整備し、現在利用可能なimportパス、各型が使われるAPI、ネストした属性の参照方法を示す。Modeの列挙型は既知値の`name`・`value`と未知値の`int`を区別する例を示し、`StatusCode`の`code`・`name`も説明する。実装済みの入力・応答型、応答内に含まれる型を対象とし、クライアント、サービス、ストリーム、例外クラスは対象外とする。
+利用者向けの一覧と使用例を既存文書に整備し、現在利用可能なimportパス、各型が使われるAPI、ネストした属性の参照方法を示す。Modeの列挙型は`name`・`value`の使用例を示し、`StatusCode`の`code`・`name`も説明する。実装済みの入力・応答型、応答内に含まれる型を対象とし、クライアント、サービス、ストリーム、例外クラスは対象外とする。
 
 利用者向けの[型一覧と接続しない使用例](./low-level-response-interface-spec.md#実装済みデータ型リファレンス)を参照する。
 
-今回、APIの型・挙動や公開exportは変更しない。`ynx_lib`の正式な公開import入口はパッケージ化時に決定する。実機接続は自動検証で行わない。
+型リファレンスの整備自体では公開exportを変更しない。Modeの型・挙動の変更は[Mode契約](./contracts/ynx-mode-api.md)に従う。実機接続は自動検証で行わない。
 
 受け入れ条件:
 
 - 各対象型のdocstringと一覧を、実装の定義・型・値と照合する。応答型の共通属性、ネストする型、未知値を保持する型も対象とする。
-- 使用例のimportと属性参照を、実機接続せず検証する。列挙型の既知値と未知の`int`を扱えることを確認する。
-- `Args`、`Attributes`、`Returns`の各項目は空行で区切る。既存の動作を変更しない。
+- 使用例のimportと属性参照を、実機接続せず検証する。Modeの定義外受信値はMode契約に従う。
+- `Args`、`Attributes`、`Returns`の各項目は空行で区切る。
 
 パッケージは低レベルサービス層とワークフロー層を併設する。ワークフローは後続工程で提供する。
 
@@ -488,24 +488,18 @@ with client.monitor.get_pulse_stream(group_no=1, rate=50.0) as stream:
 
 ## 戻り値とstatus
 
-各RPCは、そのRPCの出力内容に合わせたfrozen dataclassのパッケージ独自レスポンス型を返し、`APIResponse`を継承する。
+各単発RPCはそのRPC固有のレスポンス型を返し、ストリームRPCは各応答をyieldする。実装済み11サービスの各応答は`NamedTuple`で`APIResponse`を継承せず、直接分割の位置ごとに静的型推論できる。変更対象・互換性・受け入れ条件は[応答設計仕様](./low-level-response-interface-spec.md)に従う。
 共通属性は`status: StatusCode`と`timestamp: int | None`。RPC固有結果も同じ応答の直下に名前付き属性として公開し、分割代入順は共通メタデータに続けてRPC固有フィールド宣言順とする。RPC別の型・順序は[実装済み低レベルサービス応答設計仕様](./low-level-response-interface-spec.md)を参照する。
 `APIResponse`は共通メタデータを表す型であり、`value`で応答内容を包む汎用ラッパーとしては使わない。Variableのスカラー取得応答にある`value`は実データであり、そのまま維持する。
 
 ```python
-@dataclass(frozen=True)
-class APIResponse:
+from typing import NamedTuple
+
+class GetAlarmErrorResponse(NamedTuple):
     status: StatusCode
     timestamp: int | None
-
-
-@dataclass(frozen=True)
-class GetAlarmErrorResponse(APIResponse):
     errors: list[ErrorItem]
     alarms: list[AlarmItem]
-
-    def __iter__(self):
-        return iter((self.status, self.timestamp, self.errors, self.alarms))
 ```
 
 応答データは、利用者が意味のある値を少ない段数で取得できる形で公開する。
@@ -519,9 +513,10 @@ class GetAlarmErrorResponse(APIResponse):
 statusの扱いは次とする。
 
 - コントローラーstatusが成功: RPC固有のレスポンス型に結果、status、timestampを含めて返す。
-- コントローラーstatusが失敗: 低レベルAPIではレスポンスのstatusとして返す。
+- コントローラーstatusが失敗: 低レベルAPIではレスポンスのstatusとして返す。ただしModeの定義外受信値は[Mode契約](./contracts/ynx-mode-api.md)に従い例外とする。
 - 接続・通信・タイムアウト失敗: 通信例外を送出する。
 - 入力検証失敗: 検証例外を送出する。
+- Modeの定義外受信値: [Mode契約](./contracts/ynx-mode-api.md)に従い`ValueError`を送出する。
 - ワークフローで処理継続不能: `YNXStatusError`を送出する。
 
 未知のstatusは数値とメーカーのstatus名を保持する。

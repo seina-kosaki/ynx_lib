@@ -1,6 +1,7 @@
 import os
 import sys
 from dataclasses import dataclass
+from typing import NamedTuple
 from enum import IntEnum
 
 import grpc
@@ -143,8 +144,7 @@ class GroupProperties:
     min_axis_limits: list[float]
 
 
-@dataclass(frozen=True)
-class GetFirmwareVersionResponse(APIResponse):
+class GetFirmwareVersionResponse(NamedTuple):
     """コントローラー形式とファームウェアバージョンの応答。
 
     Attributes:
@@ -157,17 +157,17 @@ class GetFirmwareVersionResponse(APIResponse):
         controller_type (ControllerType | int): コントローラー種別。
             未知の値はintで保持する。
 
-        version (VersionFirmware | None): 詳細バージョン。
-            応答に含まれない場合はNone。
+        version (VersionFirmware): 詳細バージョン。不在時は全属性が0。
     """
 
+    status: StatusCode
+    timestamp: int | None
     string_version_firmware: str
     controller_type: ControllerType | int
-    version: VersionFirmware | None
+    version: VersionFirmware
 
 
-@dataclass(frozen=True)
-class GetConfigurationResponse(APIResponse):
+class GetConfigurationResponse(NamedTuple):
     """制御グループと機器構成の応答。
 
     Attributes:
@@ -187,6 +187,8 @@ class GetConfigurationResponse(APIResponse):
         station_num (int): ステーション数。
     """
 
+    status: StatusCode
+    timestamp: int | None
     group_bit: int
     group_num: int
     robot_num: int
@@ -194,8 +196,7 @@ class GetConfigurationResponse(APIResponse):
     station_num: int
 
 
-@dataclass(frozen=True)
-class GetGroupPropertiesResponse(APIResponse):
+class GetGroupPropertiesResponse(NamedTuple):
     """グループ属性の応答。
 
     Attributes:
@@ -203,15 +204,15 @@ class GetGroupPropertiesResponse(APIResponse):
 
         timestamp (int | None): メーカー応答のtimestamp.time値。未設定時はNone。
 
-        properties (GroupProperties | None): グループ属性。
-            応答に含まれない場合はNone。
+        properties (GroupProperties): グループ属性。不在時はprotobuf既定値。
     """
 
-    properties: GroupProperties | None
+    status: StatusCode
+    timestamp: int | None
+    properties: GroupProperties
 
 
-@dataclass(frozen=True)
-class GetCalendarResponse(APIResponse):
+class GetCalendarResponse(NamedTuple):
     """コントローラーのカレンダー情報。
 
     Attributes:
@@ -234,6 +235,8 @@ class GetCalendarResponse(APIResponse):
         millisecond (int): ミリ秒。
     """
 
+    status: StatusCode
+    timestamp: int | None
     year: int
     month: int
     day: int
@@ -326,21 +329,19 @@ class SystemInfoAPI:
                 controller_type (ControllerType | int): コントローラー種別。
                     未知の値はint。
 
-                version (VersionFirmware | None): 詳細バージョン。
-                    応答に含まれない場合はNone。
+                version (VersionFirmware): 詳細バージョン。
+                    応答に含まれない場合は全属性が0。
         """
         response = _call(
             "GetFirmwareVersion", self.stub.GetFirmwareVersion,
             system_info_pb2.GetFirmwareVersionRequest(), timeout,
         )
-        version = None
-        if response.HasField("version"):
-            version = VersionFirmware(
-                major_version=response.version.major_version,
-                minor_version=response.version.minor_version,
-                user_version=response.version.user_version,
-                user_code=response.version.user_code,
-            )
+        version = VersionFirmware(
+            major_version=response.version.major_version,
+            minor_version=response.version.minor_version,
+            user_version=response.version.user_version,
+            user_code=response.version.user_code,
+        )
         return GetFirmwareVersionResponse(
             string_version_firmware=response.string_version_firmware,
             controller_type=_enum(ControllerType, response.controller_type),
@@ -401,8 +402,8 @@ class SystemInfoAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
 
-                properties (GroupProperties | None): グループの軸構成、
-                    速度、軸制限。応答に含まれない場合はNone。
+                properties (GroupProperties): グループの軸構成、
+                    速度、軸制限。応答に含まれない場合はprotobuf既定値。
         """
         if type(group_no) is not int or not -(2**31) <= group_no < 2**31:
             raise YNXValidationError("group_no はint32の範囲のint型で指定してください")
@@ -411,7 +412,7 @@ class SystemInfoAPI:
             system_info_pb2.GetGroupPropertiesRequest(group_no=group_no), timeout,
         )
         return GetGroupPropertiesResponse(
-            properties=_properties(response.properties) if response.HasField("properties") else None,
+            properties=_properties(response.properties),
             **_metadata(response, system_info_pb2.GetGroupPropertiesResponse.Status),
         )
 

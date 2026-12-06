@@ -3,6 +3,7 @@
 import os
 import sys
 from dataclasses import dataclass
+from typing import NamedTuple
 from typing import Any, Generic, Iterator, TypeVar
 
 import grpc
@@ -32,8 +33,7 @@ from ..types.position import (
 # レスポンス型（単発 RPC）
 
 
-@dataclass(frozen=True)
-class GetPulseResponse(APIResponse):
+class GetPulseResponse(NamedTuple):
     """GetPulse応答。
 
     Attributes:
@@ -44,11 +44,12 @@ class GetPulseResponse(APIResponse):
         pulse_pos (PulsePos): パルス位置。
     """
 
+    status: StatusCode
+    timestamp: int | None
     pulse_pos: PulsePos
 
 
-@dataclass(frozen=True)
-class GetAxesPosResponse(APIResponse):
+class GetAxesPosResponse(NamedTuple):
     """GetAxesPos応答。
 
     Attributes:
@@ -59,11 +60,12 @@ class GetAxesPosResponse(APIResponse):
         axes_pos (AxesPos): 軸位置。
     """
 
+    status: StatusCode
+    timestamp: int | None
     axes_pos: AxesPos
 
 
-@dataclass(frozen=True)
-class GetCartesianPosResponse(APIResponse):
+class GetCartesianPosResponse(NamedTuple):
     """GetCartesianPos応答。
 
     Attributes:
@@ -76,12 +78,13 @@ class GetCartesianPosResponse(APIResponse):
         tool_no (int): 応答が示すツール番号。
     """
 
+    status: StatusCode
+    timestamp: int | None
     cartesian_pos: CartesianPos
     tool_no: int
 
 
-@dataclass(frozen=True)
-class GetFeedbackPulseResponse(APIResponse):
+class GetFeedbackPulseResponse(NamedTuple):
     """GetFeedbackPulse応答。
 
     Attributes:
@@ -92,11 +95,12 @@ class GetFeedbackPulseResponse(APIResponse):
         pulse_pos (PulsePos): フィードバックパルス位置。
     """
 
+    status: StatusCode
+    timestamp: int | None
     pulse_pos: PulsePos
 
 
-@dataclass(frozen=True)
-class GetFeedbackAxesPosResponse(APIResponse):
+class GetFeedbackAxesPosResponse(NamedTuple):
     """GetFeedbackAxesPos応答。
 
     Attributes:
@@ -107,11 +111,12 @@ class GetFeedbackAxesPosResponse(APIResponse):
         axes_pos (AxesPos): フィードバック軸位置。
     """
 
+    status: StatusCode
+    timestamp: int | None
     axes_pos: AxesPos
 
 
-@dataclass(frozen=True)
-class GetFeedbackCartesianPosResponse(APIResponse):
+class GetFeedbackCartesianPosResponse(NamedTuple):
     """GetFeedbackCartesianPos応答。
 
     Attributes:
@@ -124,12 +129,13 @@ class GetFeedbackCartesianPosResponse(APIResponse):
         tool_no (int): 応答が示すツール番号。
     """
 
+    status: StatusCode
+    timestamp: int | None
     cartesian_pos: CartesianPos
     tool_no: int
 
 
-@dataclass(frozen=True)
-class GetFeedbackTorqueResponse(APIResponse):
+class GetFeedbackTorqueResponse(NamedTuple):
     """GetFeedbackTorque応答。
 
     Attributes:
@@ -140,14 +146,15 @@ class GetFeedbackTorqueResponse(APIResponse):
         trq (list[float]): グループのトルク値配列。
     """
 
+    status: StatusCode
+    timestamp: int | None
     trq: list[float]
 
 
 # レスポンス型（ストリーム RPC）
 
 
-@dataclass(frozen=True)
-class GetPulseStreamResponse(APIResponse):
+class GetPulseStreamResponse(NamedTuple):
     """GetPulseStreamの各応答。
 
     Attributes:
@@ -158,11 +165,12 @@ class GetPulseStreamResponse(APIResponse):
         pulse_pos (PulsePos): パルス位置。
     """
 
+    status: StatusCode
+    timestamp: int | None
     pulse_pos: PulsePos
 
 
-@dataclass(frozen=True)
-class GetAxesPosStreamResponse(APIResponse):
+class GetAxesPosStreamResponse(NamedTuple):
     """GetAxesPosStreamの各応答。
 
     Attributes:
@@ -173,11 +181,12 @@ class GetAxesPosStreamResponse(APIResponse):
         axes_pos (AxesPos): 軸位置。
     """
 
+    status: StatusCode
+    timestamp: int | None
     axes_pos: AxesPos
 
 
-@dataclass(frozen=True)
-class GetCartesianPosStreamResponse(APIResponse):
+class GetCartesianPosStreamResponse(NamedTuple):
     """GetCartesianPosStreamの各応答。
 
     Attributes:
@@ -190,12 +199,13 @@ class GetCartesianPosStreamResponse(APIResponse):
         tool_no (int): 応答が示すツール番号。
     """
 
+    status: StatusCode
+    timestamp: int | None
     cartesian_pos: CartesianPos
     tool_no: int
 
 
-@dataclass(frozen=True)
-class GetFeedbackPulseStreamResponse(APIResponse):
+class GetFeedbackPulseStreamResponse(NamedTuple):
     """GetFeedbackPulseStreamの各応答。
 
     Attributes:
@@ -208,12 +218,13 @@ class GetFeedbackPulseStreamResponse(APIResponse):
         tool_no (int): 応答が示すツール番号。
     """
 
+    status: StatusCode
+    timestamp: int | None
     pulse_pos: PulsePos
     tool_no: int
 
 
-@dataclass(frozen=True)
-class GetFeedbackAxesPosStreamResponse(APIResponse):
+class GetFeedbackAxesPosStreamResponse(NamedTuple):
     """GetFeedbackAxesPosStreamの各応答。
 
     Attributes:
@@ -224,11 +235,12 @@ class GetFeedbackAxesPosStreamResponse(APIResponse):
         axes_pos (AxesPos): フィードバック軸位置。
     """
 
+    status: StatusCode
+    timestamp: int | None
     axes_pos: AxesPos
 
 
-@dataclass(frozen=True)
-class GetFeedbackCartesianPosStreamResponse(APIResponse):
+class GetFeedbackCartesianPosStreamResponse(NamedTuple):
     """GetFeedbackCartesianPosStreamの各応答。
 
     Attributes:
@@ -241,12 +253,13 @@ class GetFeedbackCartesianPosStreamResponse(APIResponse):
         tool_no (int): 応答が示すツール番号。
     """
 
+    status: StatusCode
+    timestamp: int | None
     cartesian_pos: CartesianPos
     tool_no: int
 
 
-@dataclass(frozen=True)
-class GetFeedbackTorqueStreamResponse(APIResponse):
+class GetFeedbackTorqueStreamResponse(NamedTuple):
     """GetFeedbackTorqueStreamの各応答。
 
     Attributes:
@@ -257,6 +270,8 @@ class GetFeedbackTorqueStreamResponse(APIResponse):
         trq (list[float]): グループのトルク値配列。
     """
 
+    status: StatusCode
+    timestamp: int | None
     trq: list[float]
 
 

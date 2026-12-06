@@ -1,6 +1,7 @@
 import os
 import sys
 from dataclasses import dataclass
+from typing import NamedTuple
 from typing import Any, Iterator
 
 import grpc
@@ -63,8 +64,7 @@ class IOWrite:
             )
 
 
-@dataclass(frozen=True)
-class GetIOStatusResponse(APIResponse):
+class GetIOStatusResponse(NamedTuple):
     """IO状態取得応答。
 
     Attributes:
@@ -75,11 +75,12 @@ class GetIOStatusResponse(APIResponse):
         values (list[int]): 応答に含まれるIO値。要求アドレスとの対応順は保証しない。
     """
 
+    status: StatusCode
+    timestamp: int | None
     values: list[int]
 
 
-@dataclass(frozen=True)
-class GetIOStatusStreamResponse(APIResponse):
+class GetIOStatusStreamResponse(NamedTuple):
     """IO状態ストリームの1回分の応答。
 
     Attributes:
@@ -90,11 +91,12 @@ class GetIOStatusStreamResponse(APIResponse):
         values (list[int]): この応答に含まれるIO値。要求アドレスとの対応順は保証しない。
     """
 
+    status: StatusCode
+    timestamp: int | None
     values: list[int]
 
 
-@dataclass(frozen=True)
-class SetIOStatusResponse(APIResponse):
+class SetIOStatusResponse(NamedTuple):
     """IO書き込み応答。
 
     Attributes:
@@ -105,6 +107,8 @@ class SetIOStatusResponse(APIResponse):
         set_num (int): 書き込みに成功した要求数。
     """
 
+    status: StatusCode
+    timestamp: int | None
     set_num: int
 
 

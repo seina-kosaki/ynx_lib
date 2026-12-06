@@ -1,6 +1,7 @@
 import os
 import sys
 from dataclasses import dataclass
+from typing import NamedTuple
 from typing import Any
 
 import grpc
@@ -13,8 +14,7 @@ from ..exceptions import YNXTransportError, YNXValidationError
 from ..types.common import APIResponse, StatusCode
 
 
-@dataclass(frozen=True)
-class JobStartResponse(APIResponse):
+class JobStartResponse(NamedTuple):
     """ジョブ開始応答。
 
     Attributes:
@@ -23,9 +23,11 @@ class JobStartResponse(APIResponse):
         timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
     """
 
+    status: StatusCode
+    timestamp: int | None
 
-@dataclass(frozen=True)
-class WaitForJobEndResponse(APIResponse):
+
+class WaitForJobEndResponse(NamedTuple):
     """ジョブ終了待機の応答。
 
     Attributes:
@@ -33,6 +35,9 @@ class WaitForJobEndResponse(APIResponse):
 
         timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
     """
+
+    status: StatusCode
+    timestamp: int | None
 
 
 def _job_status(status: int, enum_type: Any) -> StatusCode:

@@ -14,7 +14,7 @@ TIMEOUT = 5
 
 # F5実行前に設備の値を設定する。全APIを記載順に実行する。
 # GROUP_NO: int、get_group_propertiesの制御グループ番号。int32範囲、単位なし。
-GROUP_NO = None
+GROUP_NO = 0
 
 
 def main():
@@ -31,7 +31,7 @@ def main():
         logger.info("timestamp: int | None = %r", timestamp)
         logger.info("string_version_firmware: str = %r", string_version_firmware)
         logger.info("controller_type: ControllerType | int = %r", controller_type)
-        logger.info("version: VersionFirmware | None = %r", version)
+        logger.info("version: VersionFirmware = %r", version)
 
         status, timestamp, group_bit, group_num, robot_num, base_num, station_num = (
             system.get_configuration(timeout=TIMEOUT)
@@ -46,11 +46,12 @@ def main():
         logger.info("station_num: int = %r", station_num)
 
         status, timestamp, properties = system.get_group_properties(
-            group_no=GROUP_NO, timeout=TIMEOUT)
+            group_no=GROUP_NO, timeout=TIMEOUT
+        )
         logger.info("API: get_group_properties / 応答型: GetGroupPropertiesResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
-        logger.info("properties: GroupProperties | None = %r", properties)
+        logger.info("properties: GroupProperties = %r", properties)
 
         status, timestamp, year, month, day, hour, minute, second, millisecond = (
             system.get_calendar(timeout=TIMEOUT)
@@ -70,8 +71,12 @@ def main():
         logger.error("操作が中断されました。")
         return 1
     except YNXTransportError as exc:
-        logger.error("通信に失敗しました: API=%s status=%s code=%s",
-                     exc.api_name, exc.grpc_status_name, exc.grpc_status_code)
+        logger.error(
+            "通信に失敗しました: API=%s status=%s code=%s",
+            exc.api_name,
+            exc.grpc_status_name,
+            exc.grpc_status_code,
+        )
         return 1
     except YNXValidationError:
         logger.error("入力が契約に適合しません。設定値を確認してください。")

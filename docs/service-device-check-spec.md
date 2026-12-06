@@ -8,12 +8,12 @@
 - 独立したバックエンド/APIサーバー: No。
 - 実行コード: 既存のPythonクライアントAPIを使う実機確認スクリプト。
 - AI開発: No。
-- 対象サービス: AlarmControl、IO、ModeGet、RealtimeMonitor、Variable、SystemInfo。
-- 今回の変更対象: IO、ModeGet、RealtimeMonitor、Variable、SystemInfoの確認スクリプト。AlarmControlの既存挙動は変更しない。
-- 今回の変更対象外: JobControl、MotionControl、ServoPowerControl、IncrementMove、TargetControl、未実装サービス、ワークフロー。将来の対象サービスの追加時も、この仕様書に反映する。
+- 対象サービス: AlarmControl、IO、ModeGet、RealtimeMonitor、Variable、SystemInfo、ServoPowerControl、JobControl、IncrementMove、MotionControl、TargetControl。
+- 対象の確認スクリプト: IO、ModeGet、RealtimeMonitor、Variable、SystemInfo、ガード付きサーボON、ガード付きジョブ実行、ガード付き増分移動、および3点のターゲット移動。AlarmControlの既存挙動は変更しない。
+- 今回の変更対象外: 未実装サービス、その他のワークフロー。将来の対象サービスの追加時も、この仕様書に反映する。
 - 外部API・サービス実装・RCSClientの接続先は変更しない。
 
-各サービスの入力、型、制約、戻り値は[AlarmControl契約](./contracts/ynx-alarm-api.md)、[IO契約](./contracts/ynx-io-api.md)、[Mode契約](./contracts/ynx-mode-api.md)、[Monitor契約](./contracts/ynx-monitor-api.md)、[Variable契約](./contracts/ynx-variable-api.md)、[SystemInfo契約](./contracts/ynx-system-api.md)に従う。
+各サービスの入力、型、制約、戻り値は[AlarmControl契約](./contracts/ynx-alarm-api.md)、[IO契約](./contracts/ynx-io-api.md)、[Mode契約](./contracts/ynx-mode-api.md)、[Monitor契約](./contracts/ynx-monitor-api.md)、[Variable契約](./contracts/ynx-variable-api.md)、[SystemInfo契約](./contracts/ynx-system-api.md)、[ServoPowerControl契約](./contracts/ynx-servo-power-control-api.md)、[JobControl契約](./contracts/ynx-job-api.md)に従う。
 
 ## 配置・起動
 
@@ -27,22 +27,29 @@
 | RealtimeMonitor | `realtime_monitor_check.py` |
 | Variable | `variable_check.py` |
 | SystemInfo | `system_info_check.py` |
+| ServoPowerControl | `servo_power_control_check.py` |
+| JobControl | `job_control_check.py` |
+| IncrementMove | `increment_move_check.py` |
+| MotionControl / TargetControl | `motion_target_check.py` |
 
 Python 3.10〜3.12、`grpcio`、`protobuf`を使用し、リポジトリルートを作業ディレクトリとして各ファイルをVS Codeで開き、Pythonデバッグモードで起動する。`RCSClient`の固定接続先と対応するサービス属性を使用する。既存のログ設定を使用し、標準エラー出力とカレントディレクトリの`logs/app.log`へ出力する。
 
-変更対象の5ファイルは、各`main`内で`RCSClient()`を生成して対応するサービス属性を取得し、対象の全実装済みAPIを下記の記載順に直接呼び出す。選択用API定数や選択のためのif分岐、メニュー、確認プロンプト、操作ガードは設けない。通常実行ではSetを含めて連続実行し、利用者はデバッガーのブレークポイントで1操作ずつ確認する。既存の[AlarmControl実機確認スクリプト](../src/test_service/alarm_control_check.py)は、下記のAlarmControl固有の順序と挙動を維持する。
+IO、ModeGet、RealtimeMonitor、Variable、SystemInfoの5ファイルは、各`main`内で`RCSClient()`を生成して対応するサービス属性を取得し、対象の全実装済みAPIを下記の記載順に直接呼び出す。選択用API定数や選択のためのif分岐、メニュー、確認プロンプト、操作ガードは設けない。通常実行ではSetを含めて連続実行し、利用者はデバッガーのブレークポイントで1操作ずつ確認する。ServoPowerControlとJobControlのガードおよび操作順は、それぞれの専用節に従う。既存の[AlarmControl実機確認スクリプト](../src/test_service/alarm_control_check.py)は、下記のAlarmControl固有の順序と挙動を維持する。
 
 ## 共通入力・設定
 
-- 変更対象の5スクリプトでは、装置依存の引数を実行前にスクリプト内で利用者が設備に合わせて設定する。各設定には変数名、Python型、用途、単位、選択可能な値または該当契約の制約を日本語で説明する。
-- 変更対象の5スクリプトでは、実機用の番号、アドレス、値、位置、座標、ツール等に固定の例値を要求しない。動作確認に必要な値が設定されているものとして、そのままサービスAPIへ渡す。確認スクリプト側で追加の入力ガード、確認プロンプト、値の補正を行わない。
-- RPC timeoutは全呼び出しで5秒とする。
+- IO、ModeGet、RealtimeMonitor、Variable、SystemInfoの5スクリプトでは、装置依存の引数を実行前にスクリプト内で利用者が設備に合わせて設定する。各設定には変数名、Python型、用途、単位、選択可能な値または該当契約の制約を日本語で説明する。
+- 上記5スクリプトでは、実機用の番号、アドレス、値、位置、座標、ツール等に固定の例値を要求しない。動作確認に必要な値が設定されているものとして、そのままサービスAPIへ渡す。確認スクリプト側で追加の入力ガード、確認プロンプト、値の補正を行わない。サーボON用のIOアドレスとガードは「ServoPowerControl：ガード付きサーボON」に従う。
+- JobControlは`JOB_NAME`、`TASK_NO`、`LINE_NO`を実行前にスクリプト内で設定する。ジョブ名は空でない文字列、番号は32ビット整数とし、コントローラーで有効な値を利用者が事前確認する。未設定値ではサーボON前に停止する。
+- IncrementMoveの入力と実行条件は専用節に従う。
+- MotionControl / TargetControlの入力と実行条件は専用節に従う。
+- RPC timeoutは通常5秒とする。JobControlの`wait_for_job_end`のみコントローラー待機時間を`-1`、gRPC timeoutを`None`に設定する。
 - IO、RealtimeMonitorとVariableのストリームでは、rateと取得件数をコード内で設定する。各受信応答を出力し、指定件数に達したらストリームをcancelして次のAPIに進む。
 - 接続は`RCSClient`を使い、終了・例外・中断時にクライアントを閉じる。
 
 ## サービスごとの確認対象
 
-変更対象の5サービスの表は上から下へ、同一行に複数APIがある場合は左から右へ呼び出し順を示す。各応答のフィールドと分割代入順は[共通応答仕様](./low-level-response-interface-spec.md#rpcごとの属性型分割代入順)に従う。
+IO、ModeGet、RealtimeMonitor、Variable、SystemInfoの5サービスの表は上から下へ、同一行に複数APIがある場合は左から右へ呼び出し順を示す。各応答のフィールドと分割代入順は[共通応答仕様](./low-level-response-interface-spec.md#rpcごとの属性型分割代入順)に従う。ServoPowerControlとJobControlの順序は各専用節に記載する。
 
 ### AlarmControl
 
@@ -55,6 +62,47 @@ Python 3.10〜3.12、`grpcio`、`protobuf`を使用し、リポジトリルー�
 | `set_alarm` | `alarm_code`、`alarm_message`、`sub_code` | `SetAlarmResponse`のstatus、timestamp |
 
 確認入力やメニューを設けず、取得、クリア、設定の順に実行する。デバッグ時はブレークポイントで個々の操作を確認できる。`set_alarm`の設定値はサービス側で検証されるため、不正値はクリア後に検出される。入力不備、gRPC失敗、成功以外のstatusでは通知して終了し、残りの操作は実行しない。`STATUS_SUCCESS`（数値1）のみ後続操作に進む。この判定は操作の継続可否判断であり、実機結果の自動合否判定や自動復旧ではない。
+
+### JobControl：ガード付きジョブ実行
+
+`job_control_check.py`は単独で直接起動し、既存の`RCSClient`を使う。実行前に`JOB_NAME`、`TASK_NO`、`LINE_NO`を対象設備に合わせて設定する。未設定値ではサーボON前に停止する。各通常RPCのtimeoutは5秒。
+
+1. サーボON前にModeGet成功かつ`remote == 1`、アラーム取得成功かつ`errors`・`alarms`が空、IO取得成功かつIO 80053が整数値1の1件であることを確認する。条件不成立または取得失敗時は停止する。
+2. `client.servo.power_on_servos`を呼び出し、`status.code == 1`の場合のみ続行する。
+3. `client.jobs.start_job(JOB_NAME, line_no=LINE_NO)`を呼び出し、`STATUS_SUCCESS`の場合のみ続行する。
+4. 開始成功応答後に0.3秒待ち、`client.jobs.wait_for_job_end(TASK_NO, wait_time=-1, timeout=None)`を呼び出す。`STATUS_SUCCESS`または`STATUS_JOB_NOT_BUSY`をジョブ完了として扱う。
+5. 完了応答後に3秒待ってから`client.servo.power_off_servos`を呼び出す。完了後の待機が中断・失敗した場合もOFFを試行する。OFF成功は`status.code == 1`とする。
+
+サーボON成功後にジョブ完了を確認できない場合（ジョブ開始失敗、開始後の待機中断、完了待機の失敗・通信エラー・中断など）は、ジョブが継続中かもしれないためサーボOFFを行わず、非0で終了して状態確認を促す。完了後のサーボOFF失敗は再試行せず、非0で終了してサーボ状態の確認を促す。全工程成功時のみ0で終了する。各終了経路で`RCSClient`を閉じる。実行前に利用者がジョブ・タスク、実行中ジョブ、設備周囲の安全を確認し、この事前チェックが強いインターロックではないことに留意する。
+
+各API応答と失敗理由はloggerで表示する。実機を使わないモックテストで、呼び出し順、入力、ガード、完了status、待機、完了未確認時のOFF抑止、OFF失敗・中断時の動作、接続解放を確認する。実機での最終確認は利用者が行う。
+
+### IncrementMove：ガード付き増分移動
+
+`increment_move_check.py`は単独で直接起動する。利用者は実行前に`GROUP_NO`（0〜31の整数）、`TOOL_NO`（uint32）、`SEND_COUNT`（1以上の整数）と`POSITION_DATA`（BASE用`CartesianPos`）をスクリプト内に設定する。未設定を初期値とし、不備は接続前に理由をログして終了する。`pos`は有限floatの`[x, y, z, rx, ry, rz]`、XYZはmm（0.001 mm = 1 µm）、回転は度。`aux`は有限float、`pos_config`は既存型の各フィールドに従う。番号と位置設定の実機での有効性は利用者が確認する。Startの`control_group_bit`は`1 << GROUP_NO`とする。
+
+JobControlと同じサーボON前ガード（ModeGetの成功と整数remote 1、アラーム取得成功と両リスト空、IO 80053取得成功と整数1の1件）を確認し、不成立・取得失敗時はONもStartも行わない。サーボON後にStartし、成功応答のtask_noで同じ移動量のSetを指定回数送る。Set開始同士は4ms以上空け、遅れを詰めない。前回のSet開始からの経過時間に応じて次の送信まで待つ。単調時計を使用するが、Windows/Pythonと通信にリアルタイム保証はない。利用者は実行前に周囲の安全と遅延・途絶時のコントローラー動作を確認する。事前ガードはインターロックではない。
+
+ON、Start、Set、Stop、OFFのgRPC timeoutは5秒、Setの`operation_timeout`は1000（単位は推測しない）。成功はstatus codeが整数1。Start成功後は成功時もSetの失敗・中断時もStopを一度試し、その直後にOFFを一度試す。Startが失敗・途絶・中断した場合はSet/Stopを行わずOFFを試す。サーボONの通信失敗・中断時もOFFを試す。サーボONの不成功statusではJOBと同様にOFFせず終了する。Stop失敗・途絶・中断でもOFFを試し、OFFは再試行しない。異常は非0、すべて成功した場合のみ0。安全上の不確実性があれば状態不明を警告し設備の確認を促す。接続は例外・中断時も閉じる。
+
+実機を動かさないモックテストで設定、ガード、順序、回数・移動量、フェイク単調時計による開始間隔、失敗・例外・中断時のStop/OFFと終了コード、接続解放を確認する。実機での最終確認は利用者が行う。APIの詳細は[IncrementMove契約](./contracts/ynx-increment-move-api.md)に従う。
+
+### MotionControl / TargetControl：3点のターゲット移動
+
+`motion_target_check.py`を単独で直接起動する。利用者は3点のBASE絶対位置を`CartesianPos`（各点の姿勢、aux、pos_configを含む）で設定し、共通の直線速度、グループ番号、ツール番号、および対象の`clear_target`用`control_group_bit`を個別に指定する。消去対象ビットは番号から推測せず、利用者が実機仕様を確認して設定する。3点・姿勢・auxは有限値、速度は正の有限float、番号と設定型はAPI契約に適合させる。未設定・不正な場合は接続前に終了する。
+
+利用者は実行前に動作範囲、位置、姿勢、速度、周辺の安全、MotionControlが停止状態でキューが空であることを確認し、他の操作を排除する。以前の`start_motion`が有効な場合、ターゲット登録によって直ちに動き出す可能性がある。これらの確認や事前ガードはインターロックではない。
+
+1. `send_linear_motion_target`で3点を順番に登録し、各点の`target_id`を保存する。成功応答であってもID 0は結果不在と区別できないため中止し、IDの重複時も個々の点を識別できないため中止する。
+2. 3点登録後、サーボON直前にJOBと同じガード（ModeGet成功かつ整数`remote == 1`、アラーム取得成功かつ`errors`・`alarms`が空、IO 80053の取得成功かつ唯一の値が整数1）を行い、成立時にサーボONする。
+3. `start_motion`で動作を開始し、3つのIDについて順番に`receive_target`で`STATUS_SUCCESS`と`RECEIVED_TARGET_STATUS_COMPLETE`を確認する。これはターゲットの実行完了を示すものであり、実停止や厳密な位置到達を保証しない。確認中に次の点へ進む可能性がある。
+4. 3点完了後は`stop_motion`、対象キューの`clear_target`、サーボOFFを順に行う。それぞれ1回試し、いずれかが失敗しても後続処理を試し、状態不明を警告して非0で終了する。
+
+各RPCのgRPC timeoutは5秒。`receive_target`のコントローラー側`operation_timeout`は1000で、単位は推測しない。待機が失敗した場合の再試行は行わない。
+
+登録中の失敗・通信途絶・中断、ガード不成立またはサーボONの失敗・通信途絶時は、サーボOFF、対象キューの消去を順に各1回試行する。MotionControl開始時または完了待機中の失敗・通信途絶・中断時は`abort_motion`（停止とサーボOFF）と対象キュー消去を順に各1回試行する。いずれも先の処理が失敗しても後続を試行し、非0で終了する。通信途絶時は登録・停止・サーボ状態が不明な可能性を警告して設備の確認を促す。キュー消去は対象グループの既存ターゲットにも影響する。全工程・終了処理が成功した場合のみ0で終了し、接続を閉じる。
+
+実機を使わないモックテストで入力検証、登録順とID、ガード、到達状態、正常・異常時の後始末、接続解放を検証する。実機での最終確認は利用者が行う。詳細は[MotionControl契約](./contracts/ynx-motion-control-api.md)と[TargetControl契約](./contracts/ynx-target-control-api.md)に従う。
 
 ### IO
 
@@ -76,6 +124,8 @@ Python 3.10〜3.12、`grpcio`、`protobuf`を使用し、リポジトリルー�
 |---|---|---|
 | `get_mode` | timeout以外なし | `GetModeResponse`のstatus、timestamp、mode、remote |
 | `get_security_mode` | timeout以外なし | `GetSecurityModeResponse`のstatus、timestamp、security_mode |
+
+両応答を直接分割し、[Mode契約](./contracts/ynx-mode-api.md)の公開型・値を表示する。定義外のモード値は同契約の`ValueError`として扱う。実機での確認と結果判定は利用者が手動で行い、自動テストでは実機操作を行わない。
 
 ### RealtimeMonitor
 
@@ -119,19 +169,32 @@ Setはコントローラーの変数を書き換える。位置変数の書き�
 | `get_group_properties` | `group_no` | `GetGroupPropertiesResponse`のstatus、timestamp、properties |
 | `get_calendar` | timeout以外なし | `GetCalendarResponse`のstatus、timestamp、year、month、day、hour、minute、second、millisecond |
 
+### ServoPowerControl：ガード付きサーボON
+
+`servo_power_control_check.py`は単独で直接起動し、既存の`RCSClient`を使う。以下を順に実行し、最初の不成立で停止する。各RPCのtimeoutは5秒。
+
+1. `client.mode.get_mode`の`status.code == 1`と`remote == 1`を確認する。TEACH/PLAYは条件にしない。未定義のmode値による取得例外を含め、取得失敗や不明なremoteでは停止する。
+2. `client.alarms.get_alarm_error`の`status.code == 1`と`errors`・`alarms`の両方が空であることを確認する。
+3. `client.io.get_io_status([80053])`の`status.code == 1`と、`values`がちょうど1件の整数値1であることを確認する。
+4. `client.servo.power_on_servos`を呼び出し、`status.code == 1`を成功とする。成功時のみ3秒待機して`client.servo.power_off_servos`を呼び出す。
+
+各応答の取得値と、失敗時の理由をログに表示する。アラームクリアとIO書き込みは行わない。ON失敗時はOFFを呼び出さず、ON成功後に待機が中断された場合もOFFを試行する。OFFを含むいずれかの取得・操作が失敗した場合は非0、すべて成功した場合は0で終了し、接続を閉じる。状態取得からON要求までの競合を防止する強いインターロックではないため、実行前に利用者が設備・周辺の安全を確認する。
+
+実機を使わないモックテストで、呼び出し順と入力、成功、各不成立・取得失敗・ON失敗での停止、待機中断時のOFF試行、OFF失敗、接続の解放を確認する。実機での最終確認と結果判定は利用者が行う。
+
 ## 出力・エラー・ログ
 
-- 変更対象の5スクリプトは、各API呼び出しの直後に応答を[共通応答仕様](./low-level-response-interface-spec.md)に示す順序で`status`、`timestamp`、各RPC固有フィールドに分割代入し、API名・応答型名と、各フィールドの公開型・名前・値を個別に直接`logger.info`で出力する。公開型は同仕様の型を示し、実行時の値の型だけで代用しない。ストリームではストリーム自体ではなく各受信応答を分割代入し、その都度同様に出力する。汎用`_display`は使わない。既存loggerが画面とログへ出力するため、`print`や標準出力への個別出力は不要。
+- IO、ModeGet、RealtimeMonitor、Variable、SystemInfoの5スクリプトは、各API呼び出しの直後に応答を[共通応答仕様](./low-level-response-interface-spec.md)に示す順序で`status`、`timestamp`、各RPC固有フィールドに分割代入し、API名・応答型名と、各フィールドの公開型・名前・値を個別に直接`logger.info`で出力する。公開型は同仕様の型を示し、実行時の値の型だけで代用しない。ストリームではストリーム自体ではなく各受信応答を分割代入し、その都度同様に出力する。汎用`_display`は使わない。既存loggerが画面とログへ出力するため、`print`や標準出力への個別出力は不要。ServoPowerControlとJobControlの出力要件は各専用節に従う。
 - AlarmControlは各APIの応答を画面とログに表示し、取得結果のエラー・アラーム一覧と各応答のstatus、timestampを公開属性に従って確認する。ログ以外へ結果を外部保存しない。
 - 実機応答値はログに記録してよい。秘密値は出力・記録しない。
-- 変更対象の5スクリプトでは非成功statusも表示し、statusによるガードや実機結果の自動合否判定を行わず次に進む。
+- 上記5スクリプトでは非成功statusも表示し、statusによるガードや実機結果の自動合否判定を行わず次に進む。ServoPowerControlとJobControlは専用節に記載したstatusと安全条件のガードを行う。
 - 入力例外、通信例外、その他の失敗は明示し、追加APIを呼び出さず終了する。失敗を成功として扱わない。
 - ストリームは指定件数に達した時点でcancelし次に進む。例外・中断時にもストリームとRCSClientを解放する。
-- 利用者は実行前に設備・周辺の安全と装置・値を確認する。変更対象の5スクリプトはSetを含む全操作を実行し、確認コード側に対話プロンプトや操作ガードを追加しない。
+- 利用者は実行前に設備・周辺の安全と装置・値を確認する。上記5スクリプトはSetを含む全操作を実行し、確認コード側に対話プロンプトや操作ガードを追加しない。サーボONおよびジョブ実行前のガードは専用節に従う。
 
 ## 検証・受け入れ条件
 
-- 5つのスクリプトが個別にデバッグ起動でき、各`main`で`RCSClient()`と対応サービス属性を取得し、対象の全実装済みAPIをSetを含めて記載順に直接呼び出す。API選択用定数や選択のためのif分岐を設けない。各サービスの呼び出し順をモックで検証する。
+- IO、ModeGet、RealtimeMonitor、Variable、SystemInfoの5つのスクリプトが個別にデバッグ起動でき、各`main`で`RCSClient()`と対応サービス属性を取得し、対象の全実装済みAPIをSetを含めて記載順に直接呼び出す。API選択用定数や選択のためのif分岐を設けない。各サービスの呼び出し順をモックで検証する。
 - IOは汎用IN/OUT信号に限り、IN/OUTの取得・ストリーム取得・OUT設定を確認できる。
 - 装置固有値を設定する場所と項目の意味・型・単位・契約上の制約が明示される。
 - 各APIの応答とストリームの各受信応答を共通応答仕様のフィールド順に分割代入し、API名・応答型名と全フィールドの公開型・名前・値が既存loggerから画面とログへ出力されることをモックで確認する。各APIの直後（ストリームでは各受信時）に、汎用`_display`を使わず、各フィールドを個別に直接`logger.info`で出力していることをコードで確認する。
@@ -139,6 +202,10 @@ Setはコントローラーの変数を書き換える。位置変数の書き�
 - 非成功statusの表示後も後続APIに進み、入力例外・通信例外では後続APIを呼ばず終了すること、例外・中断時を含む接続・ストリーム解放をモックで確認する。実機APIは自動テストで呼び出さない。
 - AlarmControlはRCSClientをモックし、3 RPCの直接呼び出し、timeout=5秒、設定値の伝達、取得・クリア・設定の順序を確認する。入力不備・gRPC失敗・成功以外のstatusで後続操作が実行されないこと、終了・エラー・中断時に接続を閉じること、結果とstatusの表示を確認する。
 - 実機での最終確認と結果判定は利用者が手動で行う。
+- ServoPowerControlは、専用節に記載した呼び出し順、3秒待機後のOFF、ON失敗時にOFFしないこと、待機中断時のOFF試行、OFF失敗時の非0終了、接続解放をモックで検証する。実機APIは自動テストで呼び出さない。
+- JobControlは、専用節に記載した設定検証、呼び出し順、0.3秒以上の開始後待機、完了status、完了後3秒待機とOFF、未完了時にOFFしないこと、OFF失敗・中断時の動作、接続解放をモックで検証する。実機APIは自動テストで呼び出さない。
+- IncrementMoveは専用節に記載した設定・ガード・送信間隔と全終了経路をモックで検証し、実機APIは自動テストで呼び出さない。
+- MotionControl / TargetControlは専用節に記載した3点登録・確認と正常時および異常時の後始末をモックで検証し、実機APIは自動テストで呼び出さない。
 
 ## 関連文書
 
@@ -151,3 +218,8 @@ Setはコントローラーの変数を書き換える。位置変数の書き�
 - [Monitor API契約](./contracts/ynx-monitor-api.md)
 - [Variable API契約](./contracts/ynx-variable-api.md)
 - [SystemInfo API契約](./contracts/ynx-system-api.md)
+- [ServoPowerControl API契約](./contracts/ynx-servo-power-control-api.md)
+- [JobControl API契約](./contracts/ynx-job-api.md)
+- [IncrementMove API契約](./contracts/ynx-increment-move-api.md)
+- [MotionControl API契約](./contracts/ynx-motion-control-api.md)
+- [TargetControl API契約](./contracts/ynx-target-control-api.md)

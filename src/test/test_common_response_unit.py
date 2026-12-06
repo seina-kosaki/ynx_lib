@@ -1,12 +1,16 @@
-from dataclasses import FrozenInstanceError, dataclass, fields
+from dataclasses import FrozenInstanceError, dataclass, fields as dataclass_fields, is_dataclass
+from enum import Enum
 from importlib import import_module
 from inspect import isclass
+from types import UnionType
+from typing import get_args, get_origin, get_type_hints
 
 import pytest
 
 from src.client.types.common import APIResponse, StatusCode
 
 SERVICE_MODULES = (
+    "alarm_control",
     "increment_move",
     "io",
     "job_control",
@@ -19,6 +23,67 @@ SERVICE_MODULES = (
     "variable",
 )
 
+from src.client.services.alarm_control import AlarmItem, ErrorItem
+from src.client.services.mode_get import ModeType, SecurityModeType
+from src.client.services.system_info import ControllerType, GroupProperties, VersionFirmware
+from src.client.services.variable import CartesianPositionData
+from src.client.types.position import AxesPos, CartesianPos, PositionType, PulsePos
+
+
+EXPECTED = {}
+
+
+def register(module, names, *fields):
+    for name in names.split():
+        EXPECTED[(module, name + "Response")] = dict(fields)
+
+
+register("alarm_control", "GetAlarmError", ("errors", list[ErrorItem]), ("alarms", list[AlarmItem]))
+register("alarm_control", "ClearAlarmError SetAlarm")
+register("io", "GetIOStatus GetIOStatusStream", ("values", list[int]))
+register("io", "SetIOStatus", ("set_num", int))
+register("job_control", "JobStart WaitForJobEnd")
+register("mode_get", "GetMode", ("mode", ModeType), ("remote", int))
+register("mode_get", "GetSecurityMode", ("security_mode", SecurityModeType))
+for kind, field, typ in (
+    ("Pulse", "pulse_pos", PulsePos),
+    ("AxesPos", "axes_pos", AxesPos),
+    ("CartesianPos", "cartesian_pos", CartesianPos),
+    ("FeedbackPulse", "pulse_pos", PulsePos),
+    ("FeedbackAxesPos", "axes_pos", AxesPos),
+    ("FeedbackCartesianPos", "cartesian_pos", CartesianPos),
+    ("FeedbackTorque", "trq", list[float]),
+):
+    extra = (("tool_no", int),) if "CartesianPos" in kind else ()
+    register("realtime_monitor", "Get" + kind, (field, typ), *extra)
+    if kind == "FeedbackPulse":
+        extra = (("tool_no", int),)
+    register("realtime_monitor", "Get" + kind + "Stream", (field, typ), *extra)
+register("motion_control", "StartMotion StopMotion AbortMotion")
+register("servo_power_control", "PowerOnServos PowerOffServos")
+register("increment_move", "StartIncrementMove", ("task_no", int))
+register("increment_move", "StopIncrementMove SetIncrementMove")
+register("target_control", "SendJointMotionTarget SendLinearMotionTarget", ("target_id", int))
+register("target_control", "ClearTarget")
+register("target_control", "ReceiveTarget", ("received_target_status", StatusCode))
+for kind, typ in (("Byte", int), ("Integer", int), ("Double", int), ("Real", float), ("String", str)):
+    register("variable", f"Get{kind}Variable Get{kind}VariableStream", ("value", typ))
+for kind in ("RobotPos", "BasePos", "StationPos"):
+    position = PulsePos | None if kind == "StationPos" else PulsePos | CartesianPositionData | None
+    fields = [("position_type", PositionType | None), ("position", position)]
+    if kind == "RobotPos":
+        fields.extend((("tool_no", int), ("frame_aux_no", int)))
+    register("variable", f"Get{kind}Variable Get{kind}VariableStream", *fields)
+register("variable", "SetByteVariable SetIntegerVariable SetDoubleVariable SetRealVariable "
+         "SetStringVariable SetRobotPosVariable SetBasePosVariable SetStationPosVariable")
+register("system_info", "GetFirmwareVersion", ("string_version_firmware", str),
+         ("controller_type", ControllerType | int), ("version", VersionFirmware))
+register("system_info", "GetConfiguration", *[(name, int) for name in
+         ("group_bit", "group_num", "robot_num", "base_num", "station_num")])
+register("system_info", "GetGroupProperties", ("properties", GroupProperties))
+register("system_info", "GetCalendar", *[(name, int) for name in
+         ("year", "month", "day", "hour", "minute", "second", "millisecond")])
+
 
 @dataclass(frozen=True)
 class SampleResponse(APIResponse):
@@ -27,33 +92,55 @@ class SampleResponse(APIResponse):
 
 
 def test_service_responses_unpack_fields_in_declared_order():
-    response_types = []
+    actual = set()
     for module_name in SERVICE_MODULES:
         module = import_module(f"src.client.services.{module_name}")
-        response_types.extend(
-            response_type
-            for response_type in vars(module).values()
-            if isclass(response_type)
-            and response_type.__module__ == module.__name__
-            and issubclass(response_type, APIResponse)
-        )
+        actual.update((module_name, cls.__name__) for cls in vars(module).values()
+                      if isclass(cls) and cls.__module__ == module.__name__
+                      and cls.__name__.endswith("Response"))
+    assert len(EXPECTED) == 64
+    assert actual == EXPECTED.keys()
 
-    assert response_types
-    for response_type in response_types:
-        status = StatusCode(9, "UNKNOWN_STATUS_9")
-        values = {
-            field.name: object()
-            for field in fields(response_type)
-            if field.name not in {"status", "timestamp"}
-        }
-        response = response_type(status=status, timestamp=456, **values)
 
-        assert response_type.__dataclass_params__.frozen
-        assert tuple(response) == (
-            status,
-            456,
-            *(values[name] for name in response_type.__annotations__),
-        )
+def sample_value(typ):
+    origin = get_origin(typ)
+    if origin is UnionType:
+        return sample_value(next(t for t in get_args(typ) if t is not type(None)))
+    if origin is list:
+        return [sample_value(get_args(typ)[0])]
+    if typ is bool:
+        return True
+    if typ is int:
+        return 17
+    if typ is float:
+        return 1.5
+    if typ is str:
+        return "sample"
+    if issubclass(typ, Enum):
+        return list(typ)[0]
+    if is_dataclass(typ):
+        hints = get_type_hints(typ)
+        return typ(**{field.name: sample_value(hints[field.name]) for field in dataclass_fields(typ)})
+    raise AssertionError(f"unhandled field type: {typ}")
+
+
+@pytest.mark.parametrize("module_name,response_name", EXPECTED)
+@pytest.mark.parametrize("timestamp", [None, 456])
+@pytest.mark.parametrize("status", [StatusCode(1, "STATUS_SUCCESS"), StatusCode(999, "UNKNOWN_STATUS_999")])
+def test_response_type_fields_and_data(module_name, response_name, timestamp, status):
+    response_type = getattr(import_module(f"src.client.services.{module_name}"), response_name)
+    fields = {"status": StatusCode, "timestamp": int | None, **EXPECTED[(module_name, response_name)]}
+    assert issubclass(response_type, tuple) and not issubclass(response_type, APIResponse)
+    assert not is_dataclass(response_type)
+    assert response_type._fields == tuple(fields)
+    assert get_type_hints(response_type) == fields
+    values = {name: sample_value(typ) for name, typ in fields.items()
+              if name not in ("status", "timestamp")}
+    response = response_type(status=status, timestamp=timestamp, **values)
+    assert tuple(response) == (status, timestamp, *values.values())
+    assert all(getattr(response, name) is value for name, value in values.items())
+    assert not hasattr(response, "as_tuple")
+    assert ("value" in fields) == (module_name == "variable" and "value" in values)
 
 
 def test_api_response_unpacks_metadata_before_declared_result_fields():

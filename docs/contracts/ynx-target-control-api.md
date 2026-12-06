@@ -114,7 +114,7 @@ send_linear_motion_target(
 
 その他のint32属性はprotobuf幅を検証し、optional値の省略時はフィールドを設定しない。同期の親番号や位置種別のcontroller・機種別適否はローカルで判定せずcontrollerに委ねる。
 
-各Send応答は対応する`SendJointMotionTargetResponse`または`SendLinearMotionTargetResponse`を返し、`status: StatusCode`、`timestamp: int | None`、`target_id: int | None`を直接持つ。protobufの`result`が存在すればstatusにかかわらずその`target_id`を保持し、`result`がなければ`None`。
+各Send応答は対応する`SendJointMotionTargetResponse`または`SendLinearMotionTargetResponse`を返し、`status: StatusCode`、`timestamp: int | None`、`target_id: int`を直接持つ。protobufの`result`が存在すればstatusにかかわらずその`target_id`を保持し、`result`がなければprotobufのint32既定値`0`を返す。実際のID `0`と不在は区別できない。
 
 ### `clear_target`
 
@@ -159,7 +159,7 @@ receive_target(
 
 - 4 RPCそれぞれを正しいprotobuf request/stubで呼び、RPC固有レスポンス型の属性とtimestampの存在・不在を検証する。
 - モックテストで入力型、根拠のある範囲、protobuf整数幅、位置型とoneof対応、`USER`の`frame_aux_no`、doubleのfloat限定、optionalフィールドの未設定、Linear速度oneofを検証する。
-- 各RPCでcontroller status失敗、未知status、gRPC通信失敗を検証する。Sendではresult存在時のtarget_id保持と不在時のNone、Receiveでは未知の受信状態名も検証する。
+- 各RPCでcontroller status失敗、未知status、gRPC通信失敗を検証する。両Sendでは成功・失敗statusそれぞれでresult不在時に`target_id`がintの`0`となること、result存在時は0を含む受信値を保持し不在と実際の0を区別できないことを検証する。Receiveでは未知の受信状態名も検証する。
 - 実機確認は今回行わない。ユーザーが別途安全に実施する。
 
 ## 根拠

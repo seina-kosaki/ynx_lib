@@ -16,16 +16,16 @@ TIMEOUT = 5
 # F5実行前に設備の値を設定する。全24 APIを実行し、位置を含む変数を書き換える。
 # 設備と周辺の安全を確認し、動作中には実行しない。応答に秘密値を含めないこと。
 # NO: int、各種別の変数番号、単位なし。int32範囲。
-NO = None
+NO = 1
 # BYTE_VALUE: int、Byte Set値、uint32（0〜4294967295）、単位なし。
-BYTE_VALUE = None
+BYTE_VALUE = 0
 # INTEGER_VALUE / DOUBLE_VALUE: int、各Set値、int32、単位なし。Doubleも整数。
-INTEGER_VALUE = None
-DOUBLE_VALUE = None
+INTEGER_VALUE = 3000
+DOUBLE_VALUE = 0
 # REAL_VALUE: float、Real Set値。有限値はfloat32範囲、非有限値は契約上許可。
-REAL_VALUE = None
+REAL_VALUE = 0
 # STRING_VALUE: str、String Set値、UTF-8で48バイト以下。秘密値は使用しない。
-STRING_VALUE = None
+STRING_VALUE = "None"
 # ROBOT_POSITION_TYPE: PositionType、PULSE/BASE/ROBOT/USER/TOOL。
 # BASE_POSITION_TYPE: PositionType、PULSE/BASE。StationはPULSE固定で指定しない。
 ROBOT_POSITION_TYPE = PositionType.PULSE
@@ -37,9 +37,26 @@ BASE_POSITION_TYPE = PositionType.PULSE
 # PosConfigはside/elbow/flip/r180/t180/s180にboolを除くint32またはIntEnum、
 # ex1/ex2にbool。posの6要素とauxはfloat。
 # 詳細・値域は docs/contracts/ynx-variable-api.md と TargetControl契約を参照。
-ROBOT_POSITION = None
-BASE_POSITION = None
-STATION_POSITION = None
+ROBOT_POSITION = PulsePos(pos=[0, 0, 0, 0, 0, 0])
+BASE_POSITION = PulsePos(pos=[0, 0, 0, 0, 0, 0])
+STATION_POSITION = PulsePos(pos=[0, 0, 0, 0, 0, 0])
+# 利用時はROBOT_POSITION_TYPE/BASE_POSITION_TYPEをPositionType.BASEなど
+# 対応する種別にし、各例をROBOT_POSITION/BASE_POSITIONへ設定する。
+# 姿勢設定（enum欄0はUNSPECIFIED）は設備に合わせて確認する。
+ROBOT_CARTESIAN_POSITION = CartesianPos(
+    pos=[0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    aux=0.0,
+    pos_config=PosConfig(
+        side=0, elbow=0, flip=0, r180=0, t180=0, s180=0, ex1=False, ex2=False
+    ),
+)
+BASE_CARTESIAN_POSITION = CartesianPos(
+    pos=[0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    aux=0.0,
+    pos_config=PosConfig(
+        side=0, elbow=0, flip=0, r180=0, t180=0, s180=0, ex1=False, ex2=False
+    ),
+)
 # TOOL_NO: int、Robot位置Setのツール番号、int32。FRAME_AUX_NO: intまたはNone、
 # Robot位置Setの補助座標番号、int32、USERで必須。単位なし。
 TOOL_NO = None
@@ -68,30 +85,40 @@ def main():
             iterator = iter(stream)
             for _ in range(COUNT):
                 status, timestamp, value = next(iterator)
-                logger.info("API: get_byte_variable_stream / 応答型: GetByteVariableStreamResponse")
+                logger.info(
+                    "API: get_byte_variable_stream / 応答型: GetByteVariableStreamResponse"
+                )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
                 logger.info("value: int = %r", value)
         finally:
             stream.cancel()
 
-        status, timestamp = variables.set_byte_variable(no=NO, value=BYTE_VALUE, timeout=TIMEOUT)
+        status, timestamp = variables.set_byte_variable(
+            no=NO, value=BYTE_VALUE, timeout=TIMEOUT
+        )
         logger.info("API: set_byte_variable / 応答型: SetByteVariableResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
 
-        status, timestamp, value = variables.get_integer_variable(no=NO, timeout=TIMEOUT)
+        status, timestamp, value = variables.get_integer_variable(
+            no=NO, timeout=TIMEOUT
+        )
         logger.info("API: get_integer_variable / 応答型: GetIntegerVariableResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
         logger.info("value: int = %r", value)
 
-        stream = variables.get_integer_variable_stream(no=NO, rate=RATE, timeout=TIMEOUT)
+        stream = variables.get_integer_variable_stream(
+            no=NO, rate=RATE, timeout=TIMEOUT
+        )
         try:
             iterator = iter(stream)
             for _ in range(COUNT):
                 status, timestamp, value = next(iterator)
-                logger.info("API: get_integer_variable_stream / 応答型: GetIntegerVariableStreamResponse")
+                logger.info(
+                    "API: get_integer_variable_stream / 応答型: GetIntegerVariableStreamResponse"
+                )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
                 logger.info("value: int = %r", value)
@@ -99,7 +126,8 @@ def main():
             stream.cancel()
 
         status, timestamp = variables.set_integer_variable(
-            no=NO, value=INTEGER_VALUE, timeout=TIMEOUT)
+            no=NO, value=INTEGER_VALUE, timeout=TIMEOUT
+        )
         logger.info("API: set_integer_variable / 応答型: SetIntegerVariableResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
@@ -115,14 +143,18 @@ def main():
             iterator = iter(stream)
             for _ in range(COUNT):
                 status, timestamp, value = next(iterator)
-                logger.info("API: get_double_variable_stream / 応答型: GetDoubleVariableStreamResponse")
+                logger.info(
+                    "API: get_double_variable_stream / 応答型: GetDoubleVariableStreamResponse"
+                )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
                 logger.info("value: int = %r", value)
         finally:
             stream.cancel()
 
-        status, timestamp = variables.set_double_variable(no=NO, value=DOUBLE_VALUE, timeout=TIMEOUT)
+        status, timestamp = variables.set_double_variable(
+            no=NO, value=DOUBLE_VALUE, timeout=TIMEOUT
+        )
         logger.info("API: set_double_variable / 応答型: SetDoubleVariableResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
@@ -138,14 +170,18 @@ def main():
             iterator = iter(stream)
             for _ in range(COUNT):
                 status, timestamp, value = next(iterator)
-                logger.info("API: get_real_variable_stream / 応答型: GetRealVariableStreamResponse")
+                logger.info(
+                    "API: get_real_variable_stream / 応答型: GetRealVariableStreamResponse"
+                )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
                 logger.info("value: float = %r", value)
         finally:
             stream.cancel()
 
-        status, timestamp = variables.set_real_variable(no=NO, value=REAL_VALUE, timeout=TIMEOUT)
+        status, timestamp = variables.set_real_variable(
+            no=NO, value=REAL_VALUE, timeout=TIMEOUT
+        )
         logger.info("API: set_real_variable / 応答型: SetRealVariableResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
@@ -161,14 +197,18 @@ def main():
             iterator = iter(stream)
             for _ in range(COUNT):
                 status, timestamp, value = next(iterator)
-                logger.info("API: get_string_variable_stream / 応答型: GetStringVariableStreamResponse")
+                logger.info(
+                    "API: get_string_variable_stream / 応答型: GetStringVariableStreamResponse"
+                )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
                 logger.info("value: str = %r", value)
         finally:
             stream.cancel()
 
-        status, timestamp = variables.set_string_variable(no=NO, value=STRING_VALUE, timeout=TIMEOUT)
+        status, timestamp = variables.set_string_variable(
+            no=NO, value=STRING_VALUE, timeout=TIMEOUT
+        )
         logger.info("API: set_string_variable / 応答型: SetStringVariableResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
@@ -184,69 +224,100 @@ def main():
         logger.info("tool_no: int = %r", tool_no)
         logger.info("frame_aux_no: int = %r", frame_aux_no)
 
-        stream = variables.get_robot_pos_variable_stream(no=NO, rate=RATE, timeout=TIMEOUT)
+        stream = variables.get_robot_pos_variable_stream(
+            no=NO, rate=RATE, timeout=TIMEOUT
+        )
         try:
             iterator = iter(stream)
             for _ in range(COUNT):
-                status, timestamp, position_type, position, tool_no, frame_aux_no = next(iterator)
-                logger.info("API: get_robot_pos_variable_stream / 応答型: GetRobotPosVariableStreamResponse")
+                status, timestamp, position_type, position, tool_no, frame_aux_no = (
+                    next(iterator)
+                )
+                logger.info(
+                    "API: get_robot_pos_variable_stream / 応答型: GetRobotPosVariableStreamResponse"
+                )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
                 logger.info("position_type: PositionType | None = %r", position_type)
-                logger.info("position: PulsePos | CartesianPositionData | None = %r", position)
+                logger.info(
+                    "position: PulsePos | CartesianPositionData | None = %r", position
+                )
                 logger.info("tool_no: int = %r", tool_no)
                 logger.info("frame_aux_no: int = %r", frame_aux_no)
         finally:
             stream.cancel()
 
         status, timestamp = variables.set_robot_pos_variable(
-            no=NO, position_type=ROBOT_POSITION_TYPE, position=ROBOT_POSITION, tool_no=TOOL_NO,
-            frame_aux_no=FRAME_AUX_NO, timeout=TIMEOUT)
+            no=NO,
+            position_type=ROBOT_POSITION_TYPE,
+            position=ROBOT_POSITION,
+            tool_no=TOOL_NO,
+            frame_aux_no=FRAME_AUX_NO,
+            timeout=TIMEOUT,
+        )
         logger.info("API: set_robot_pos_variable / 応答型: SetRobotPosVariableResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
 
         status, timestamp, position_type, position = variables.get_base_pos_variable(
-            no=NO, timeout=TIMEOUT)
+            no=NO, timeout=TIMEOUT
+        )
         logger.info("API: get_base_pos_variable / 応答型: GetBasePosVariableResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
         logger.info("position_type: PositionType | None = %r", position_type)
         logger.info("position: PulsePos | CartesianPositionData | None = %r", position)
 
-        stream = variables.get_base_pos_variable_stream(no=NO, rate=RATE, timeout=TIMEOUT)
+        stream = variables.get_base_pos_variable_stream(
+            no=NO, rate=RATE, timeout=TIMEOUT
+        )
         try:
             iterator = iter(stream)
             for _ in range(COUNT):
                 status, timestamp, position_type, position = next(iterator)
-                logger.info("API: get_base_pos_variable_stream / 応答型: GetBasePosVariableStreamResponse")
+                logger.info(
+                    "API: get_base_pos_variable_stream / 応答型: GetBasePosVariableStreamResponse"
+                )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
                 logger.info("position_type: PositionType | None = %r", position_type)
-                logger.info("position: PulsePos | CartesianPositionData | None = %r", position)
+                logger.info(
+                    "position: PulsePos | CartesianPositionData | None = %r", position
+                )
         finally:
             stream.cancel()
 
         status, timestamp = variables.set_base_pos_variable(
-            no=NO, position_type=BASE_POSITION_TYPE, position=BASE_POSITION, timeout=TIMEOUT)
+            no=NO,
+            position_type=BASE_POSITION_TYPE,
+            position=BASE_POSITION,
+            timeout=TIMEOUT,
+        )
         logger.info("API: set_base_pos_variable / 応答型: SetBasePosVariableResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
 
         status, timestamp, position_type, position = variables.get_station_pos_variable(
-            no=NO, timeout=TIMEOUT)
-        logger.info("API: get_station_pos_variable / 応答型: GetStationPosVariableResponse")
+            no=NO, timeout=TIMEOUT
+        )
+        logger.info(
+            "API: get_station_pos_variable / 応答型: GetStationPosVariableResponse"
+        )
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
         logger.info("position_type: PositionType | None = %r", position_type)
         logger.info("position: PulsePos | None = %r", position)
 
-        stream = variables.get_station_pos_variable_stream(no=NO, rate=RATE, timeout=TIMEOUT)
+        stream = variables.get_station_pos_variable_stream(
+            no=NO, rate=RATE, timeout=TIMEOUT
+        )
         try:
             iterator = iter(stream)
             for _ in range(COUNT):
                 status, timestamp, position_type, position = next(iterator)
-                logger.info("API: get_station_pos_variable_stream / 応答型: GetStationPosVariableStreamResponse")
+                logger.info(
+                    "API: get_station_pos_variable_stream / 応答型: GetStationPosVariableStreamResponse"
+                )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
                 logger.info("position_type: PositionType | None = %r", position_type)
@@ -255,8 +326,11 @@ def main():
             stream.cancel()
 
         status, timestamp = variables.set_station_pos_variable(
-            no=NO, position=STATION_POSITION, timeout=TIMEOUT)
-        logger.info("API: set_station_pos_variable / 応答型: SetStationPosVariableResponse")
+            no=NO, position=STATION_POSITION, timeout=TIMEOUT
+        )
+        logger.info(
+            "API: set_station_pos_variable / 応答型: SetStationPosVariableResponse"
+        )
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
         return 0
@@ -264,8 +338,12 @@ def main():
         logger.error("操作が中断されました。")
         return 1
     except YNXTransportError as exc:
-        logger.error("通信に失敗しました: API=%s status=%s code=%s",
-                     exc.api_name, exc.grpc_status_name, exc.grpc_status_code)
+        logger.error(
+            "通信に失敗しました: API=%s status=%s code=%s",
+            exc.api_name,
+            exc.grpc_status_name,
+            exc.grpc_status_code,
+        )
         return 1
     except YNXValidationError:
         logger.error("入力が契約に適合しません。設定値を確認してください。")

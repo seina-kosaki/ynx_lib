@@ -4,18 +4,19 @@
 
 RPC固有の結果データを、実装済みの低レベルサービスで共通形式により公開する。対象は既存サービスのPythonクライアントAPIが返すunary応答と、ストリームがyieldする各応答である。ストリームオブジェクト自体は対象にしない。
 
+- 今回の変更: NamedTuple化済みのModeを除く10サービスの62 RPC（単発46、ストリーム16）の各応答をNamedTuple化し、直接分割の位置ごとの静的型推論と属性アクセスを実現する。
 - フロントエンド: No
 - 独立したバックエンド/APIサーバー: No
 - API: PythonクライアントAPI
 - AI開発: No（学習・評価・推論はいずれも対象外）
 - 対象サービス: AlarmControl、IO、JobControl、Mode、RealtimeMonitor、MotionControl、ServoPowerControl、IncrementMove、TargetControl、Variable、SystemInfo
-- 対象外: 未実装サービス、RPC、ワークフロー。既存の入力、通信、エラー、ストリーム寿命その他の出力設計以外の動作も変更しない。
+- 対象外: 未実装サービス、RPC、ワークフロー。既存の入力、通信、ストリーム寿命は変更しない。Modeの定義外受信値のエラーは[Mode契約](./contracts/ynx-mode-api.md)に従う。
 
 各サービスの入力、サービス固有の動作・エラー・設定の詳細は、[パッケージ仕様](./ynx_lib-package-spec.md)および[サービス契約一覧](./ynx_lib-package-spec.md#メーカーrpcの公開範囲)から参照する。この文書は、実装済みサービス全体に共通する応答形状と、RPCごとの分割代入順を定める。
 
 ## 共通応答仕様
 
-各RPCはRPC固有のfrozen dataclass応答型を1つ返し、その型は`APIResponse`を継承する。応答の共通属性とRPC固有のデータは同一オブジェクトの直下に置き、汎用ラッパーとしての`value`属性やprotobufメッセージ階層を追加しない。
+単発RPCはRPC固有の応答型を1つ返し、ストリームRPCはRPC固有の応答をyieldする。対象11サービスの各応答は`NamedTuple`であり、frozen dataclassでも`APIResponse`の子型でもない。応答の共通属性とRPC固有のデータは同一オブジェクトの直下に置き、汎用ラッパーとしての`value`属性やprotobufメッセージ階層を追加しない。
 
 | 属性 | 型 | 意味 |
 |---|---|---|
@@ -23,11 +24,17 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 | `timestamp` | `int \| None` | 応答にtimestampがあればメーカーの`timestamp.time`値を整数で保持する。不在なら`None`。 |
 | RPC固有属性 | 下記一覧の型 | メーカーの応答データを対応するパッケージ型に変換して保持する。属性の意味は各サービス契約に従う。 |
 
-コントローラーstatusの成否にかかわらず、受信したRPC固有データを保った応答を返す。通信失敗等のエラー動作は各サービス契約に従う。
+コントローラーstatusの成否にかかわらず、受信したRPC固有データを保った応答を返す。ただしModeの定義外受信値は例外とする。通信失敗等のエラー動作は各サービス契約に従う。
+
+### 不在メッセージの応答データ
+
+対象11サービスの単発応答とストリームの各応答で、protobufメッセージ不在により従来`None`だった結果データは、成功・失敗statusにかかわらず対応するprotobuf既定値を公開型に変換して返す。数値は0または0.0、文字列は空、繰り返しは空リスト、boolはFalse、enumは定義の0値を既存の公開型へ変換する。不在と実際のゼロ・空データは区別できないため、RPCの成否は`status`で判定する。既存の受信データと未知Enum・失敗statusは保持する。
+
+例外としてtimestamp不在は全サービスで`None`を維持する。SystemInfoの番号oneof未選択とVariableの位置oneof未選択も`None`を維持する。具体的な型・値は[SystemInfo](./contracts/ynx-system-api.md#rpc固有の出力)、[TargetControl](./contracts/ynx-target-control-api.md#rpc契約)、[Variable](./contracts/ynx-variable-api.md#応答とstatus)の各契約に従う。
 
 ### 属性アクセスと分割代入
 
-応答は属性アクセスと分割代入の両方を提供する。各応答型は`__iter__`を実装し、要素数と型は下記の順序どおりとする。
+応答は属性アクセスと直接分割代入の両方を提供し、分割した各位置の静的な型を下記の順序どおり推論できる。
 
 1. `status`
 2. `timestamp`
@@ -68,8 +75,8 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 
 | RPC / 応答型 | 分割代入順（型・内容） |
 |---|---|
-| `GetMode` / `GetModeResponse` | `status: StatusCode`、`timestamp: int \| None`、`mode: ModeType \| int`（動作モード。未知値は整数）、`remote: int`（コントローラーの値） |
-| `GetSecurityMode` / `GetSecurityModeResponse` | `status: StatusCode`、`timestamp: int \| None`、`security_mode: SecurityModeType \| int`（セキュリティモード。未知値は整数） |
+| `GetMode` / `GetModeResponse` | `status: StatusCode`、`timestamp: int \| None`、`mode: ModeType`（動作モード）、`remote: int`（コントローラーの値） |
+| `GetSecurityMode` / `GetSecurityModeResponse` | `status: StatusCode`、`timestamp: int \| None`、`security_mode: SecurityModeType`（セキュリティモード） |
 
 #### RealtimeMonitor
 
@@ -114,8 +121,8 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 
 | RPC / 応答型 | 分割代入順（型・内容） |
 |---|---|
-| `SendJointMotionTarget` / `SendJointMotionTargetResponse` | `status: StatusCode`、`timestamp: int \| None`、`target_id: int \| None`（応答resultがあればそのID） |
-| `SendLinearMotionTarget` / `SendLinearMotionTargetResponse` | `status: StatusCode`、`timestamp: int \| None`、`target_id: int \| None`（応答resultがあればそのID） |
+| `SendJointMotionTarget` / `SendJointMotionTargetResponse` | `status: StatusCode`、`timestamp: int \| None`、`target_id: int`（result不在なら0） |
+| `SendLinearMotionTarget` / `SendLinearMotionTargetResponse` | `status: StatusCode`、`timestamp: int \| None`、`target_id: int`（result不在なら0） |
 | `ClearTarget` / `ClearTargetResponse` | `status: StatusCode`、`timestamp: int \| None` |
 | `ReceiveTarget` / `ReceiveTargetResponse` | `status: StatusCode`、`timestamp: int \| None`、`received_target_status: StatusCode`（受信したターゲット状態） |
 
@@ -141,9 +148,9 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 
 | RPC / 応答型 | 分割代入順（型・内容） |
 |---|---|
-| `GetFirmwareVersion` / `GetFirmwareVersionResponse` | `status: StatusCode`、`timestamp: int \| None`、`string_version_firmware: str`（バージョン文字列）、`controller_type: ControllerType \| int`、`version: VersionFirmware \| None` |
+| `GetFirmwareVersion` / `GetFirmwareVersionResponse` | `status: StatusCode`、`timestamp: int \| None`、`string_version_firmware: str`（バージョン文字列）、`controller_type: ControllerType \| int`、`version: VersionFirmware` |
 | `GetConfiguration` / `GetConfigurationResponse` | `status: StatusCode`、`timestamp: int \| None`、`group_bit: int`、`group_num: int`、`robot_num: int`、`base_num: int`、`station_num: int`（有効グループ・機器構成） |
-| `GetGroupProperties` / `GetGroupPropertiesResponse` | `status: StatusCode`、`timestamp: int \| None`、`properties: GroupProperties \| None`（グループ属性。応答メッセージがなければNone） |
+| `GetGroupProperties` / `GetGroupPropertiesResponse` | `status: StatusCode`、`timestamp: int \| None`、`properties: GroupProperties`（グループ属性） |
 | `GetCalendar` / `GetCalendarResponse` | `status: StatusCode`、`timestamp: int \| None`、`year: int`、`month: int`、`day: int`、`hour: int`、`minute: int`、`second: int`、`millisecond: int`（コントローラーのカレンダー各項目） |
 
 `VersionFirmware`と`GroupProperties`の各属性・意味は[SystemInfo契約](./contracts/ynx-system-api.md)に従う。これらの入れ子の属性は応答の分割代入順には含めず、名前付き属性から参照する。
@@ -156,27 +163,31 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 
 ## 制約・互換性
 
-- 応答型はfrozen dataclassとする。
-- 既存の旧戻り値形式との互換性を設けず、旧形式を残さない。
-- RPC入力、RPC呼び出し、通信エラー、streamの寿命・キャンセル・yieldタイミングなど、出力設計以外の既存動作はこの仕様によって変更しない。
+- 対象の応答に`.as_tuple`を追加しない。dataclass判定、`APIResponse`継承判定、等価比較等は破壊的に変わることを許容する。
+- 属性名・フィールド順と受信値、未知Enum/int値および未知statusの扱いは維持する。不在メッセージに対応する属性の型・値は上記のとおり変更する。Mode用の未知値エラーを他サービスに広げない。
+- RPC入力、RPC呼び出し、通信、エラー、streamの寿命・キャンセル・yieldタイミングは変更しない。
+- `APIResponse`は廃止せず、他への想定外の影響を避けるため既存の動作を維持する。
 - 応答に含まれる実データ`value`（Variableのスカラー取得結果）は維持する。汎用ラッパーの`value`は設けない。
 
 ## 実装状況
 
-対象サービスの応答型は`APIResponse`を継承し、共通の`status`、整数の`timestamp`、RPC固有属性の順で分割代入できる。`APIResponse.__iter__`はデータクラスのフィールド宣言順を使用する。RealtimeMonitor応答型も共通属性を基底クラスから継承し、重複宣言しない。
+実装済み11サービスの各応答は`NamedTuple`であり、`APIResponse`を継承しない。Mode以外の10サービスも同じ応答形式に対応する。
 
-応答型・timestamp型・分割代入順はこの仕様に合わせている。各RPCメソッドのdocstringにおける全フィールドの型・内容の説明と、VS Codeホバー表示の確認は、実装後の手動確認を経て整備する。未実装サービスや対象外RPCには変更を広げない。
+各RPCメソッドのdocstringにおける全フィールドの型・内容の説明と、VS Codeホバー表示の確認は、実装後の手動確認を経て整備する。未実装サービスや対象外RPCには変更を広げない。
 
 ## 受け入れ条件
 
-- 対象11サービスの64 RPCすべてで、RPC固有のfrozen dataclass応答型が`APIResponse`を継承し、`status: StatusCode`、`timestamp: int | None`、表に示した固有属性を直下に公開する。
-- 各RPCで属性名、型、実データ値の保持、および既知・未知statusの保持をテストする。受信値がある応答ではstatus失敗時も結果データを保持する。
+- 今回対象の62 RPCすべてで、RPC固有の各応答が`NamedTuple`となり、`status: StatusCode`、`timestamp: int | None`、表に示した固有属性を直下に公開する。
+- 各RPCで属性名、型、実データ値の保持、および既知・未知statusの保持をテストする。受信値がある応答ではstatus失敗時も結果データを保持する。ただしModeの定義外受信値は[Mode契約](./contracts/ynx-mode-api.md)に従いエラーとする。
 - 各RPCでtimestampありの整数値とtimestamp不在時の`None`をテストする。
+- 成功・失敗statusの双方で不在メッセージからの既定値変換と、指定したoneof・timestampの例外を各サービス契約に従ってモックで検証する。実際のゼロ・空データと不在の区別はできない。
 - 各RPCで分割代入でき、要素数・型・順序が表と一致することをテストする。
 - 各ストリーミングRPCについて、ストリームからyieldされる各応答が表の属性・型・順序と一致し、結果を保持することをテストする。ストリームの寿命・通信動作のテスト要件は既存サービス契約を維持する。
+- 対象62 RPCの応答について、属性アクセス、分割順・型・値と、各RPCに適用される未知Enum/int値・未知status・入力・通信・ストリーム寿命・エラーの従来動作を自動テストで確認する。`APIResponse`自体の既存動作も維持する。
+- 代表的な単発RPCとストリームRPCの各応答を直接分割し、VS CodeのPylanceで各変数に位置に対応する型が表示されることを確認する。実機確認は手動で行う。
 - Variableの実データ`value`が保持され、汎用ラッパーとしての`value`を追加しないことを確認する。
 - docstringの戻り値型と全フィールドの型・内容を確認し、VS Codeで各フィールドの説明が別段落になることを手動確認する。
-- 未実装サービス、対象外RPC、ワークフローおよび出力設計以外の動作が変更されていないことを確認する。
+- 未実装サービス、対象外RPC、ワークフローおよび合意したModeのエラー変更以外の出力設計外の動作が変更されていないことを確認する。
 
 ## 実装済みデータ型リファレンス
 
@@ -189,7 +200,7 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 | 現行モジュール | 型 | 用途・属性または値の参照 |
 |---|---|---|
 | `src.client.types.common` | `StatusCode` | 全応答のstatus、Targetの受信状態。[属性](#共通応答仕様)。`code: int`は番号、`name: str`はRPC固有の名称。通常の未知値は`UNKNOWN_STATUS_<番号>`、Targetの未知の受信状態は`UNKNOWN_RECEIVED_TARGET_STATUS_<番号>`。 |
-| `src.client.types.common` | `APIResponse` | 全応答の基底型。[共通属性](#共通応答仕様) |
+| `src.client.types.common` | `APIResponse` | 既存の共通メタデータ型。対象応答は継承しない。[共通属性](#共通応答仕様) |
 | `src.client.types.position` | `PositionType` | Monitor入力、IncrementMove・Target・Variableの位置種別。[値](./contracts/ynx-monitor-api.md#positiontypepostype-enum) |
 | `src.client.types.position` | `TorqueUnit` | Monitorのトルク単位入力。[値](./contracts/ynx-monitor-api.md#torqueunittorqueunittype-enum) |
 | `src.client.types.position` | `PulsePos` | Monitor・Variableの応答、IncrementMove・Target・Variableの位置入力。[属性](./contracts/ynx-monitor-api.md#pulsepos) |
@@ -203,7 +214,7 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 | `src.client.services.increment_move` | `IncrementMoveGroup` | `set_increment_move`のグループごとの入力。[属性](./contracts/ynx-increment-move-api.md#setincrementmove) |
 | `src.client.services.target_control` | `JointSpeedAttr`、`LinearSpeedAttr`、`BlendingAttr` | Target送信の速度・ブレンディング入力。[属性と制約](./contracts/ynx-target-control-api.md#位置属性型と検証)。`vj`は関節速度%、`v`は直線速度mm/秒、`vr`は回転速度度/秒、`control`は制御方式、`value`はブレンディング値mm。 |
 | `src.client.services.target_control` | `BlendingControl` | `BlendingAttr.control`の既知値。[全メンバーと値](./contracts/ynx-target-control-api.md#位置属性型と検証) |
-| `src.client.services.variable` | `CartesianPositionData`、`PositionFrame`、`PositionPoint`、`PositionOrientation` | RobotPos・BasePosの直交位置応答とその内包型。[全属性](./contracts/ynx-variable-api.md#cartesian応答型) |
+| `src.client.services.variable` | `CartesianPositionData` | RobotPos・BasePosの直交位置応答型。[全属性](./contracts/ynx-variable-api.md#cartesian応答型) |
 | `src.client.services.system_info` | `VersionFirmware`、`GroupProperties` | SystemInfo応答のバージョンとグループ属性。[VersionFirmware](./contracts/ynx-system-api.md#getfirmwareversionresponse)、[GroupProperties](./contracts/ynx-system-api.md#getgrouppropertiesresponse) |
 | `src.client.services.system_info` | `ControllerType`、`GroupType`、`AxisType` | SystemInfo応答のコントローラー・グループ・軸種別。[全メンバーと値](./contracts/ynx-system-api.md#公開enum) |
 
@@ -219,7 +230,7 @@ Targetの入力属性型:
 
 ### 応答型の一覧
 
-各行の型は記載のモジュールからimportできる。すべて`APIResponse`を継承し、`status`と`timestamp`に加えてリンク先のRPC固有属性を持つ。リンク先は対応するRPC、属性名・型・意味と分割代入順を示す。ストリームの応答型は各yieldの型である。
+各行の型は記載のモジュールからimportできる。すべて`NamedTuple`であり、`status`と`timestamp`に加えてリンク先のRPC固有属性を持つ。リンク先は対応するRPC、属性名・型・意味と分割代入順を示す。ストリームの応答型は各yieldの型である。
 
 | 現行モジュール | 応答型と属性・対応RPC |
 |---|---|
@@ -249,29 +260,19 @@ known = GetSecurityModeResponse(
     security_mode=SecurityModeType.MANAGEMENT,
 )
 print(known.status.code, known.status.name)  # 1 STATUS_SUCCESS
-mode = known.security_mode
-if isinstance(mode, SecurityModeType):
-    print(mode.name, mode.value)  # MANAGEMENT 3
-    print(mode == SecurityModeType.MANAGEMENT)  # True
-
-unknown = GetSecurityModeResponse(
-    status=StatusCode(code=999, name="UNKNOWN_STATUS_999"),
-    timestamp=None,
-    security_mode=999,
-)
-mode = unknown.security_mode
-if isinstance(mode, SecurityModeType):
-    print(mode.name, mode.value)
-else:
-    print(mode)  # 未知のintにはnameもvalueもない
+status, timestamp, mode = known
+print(mode.name, mode.value)  # MANAGEMENT 3
+print(mode == SecurityModeType.MANAGEMENT)  # True
 ```
 
 ```python
 from src.client.types.common import StatusCode
-from src.client.types.position import PositionType
+from src.client.types.position import (
+    PositionType, PosConfig, PosConfigSide, PosConfigElbow,
+    PosConfigFlip, PosConfigAngle180,
+)
 from src.client.services.variable import (
     CartesianPositionData, GetRobotPosVariableResponse,
-    PositionFrame, PositionOrientation, PositionPoint,
 )
 
 response = GetRobotPosVariableResponse(
@@ -279,22 +280,22 @@ response = GetRobotPosVariableResponse(
     timestamp=None,
     position_type=PositionType.ROBOT,
     position=CartesianPositionData(
-        pos=PositionFrame(
-            point=PositionPoint(x=1.0, y=2.0, z=3.0),
-            orient=PositionOrientation(rx=0.0, ry=0.0, rz=90.0),
-        ),
+        pos=[1.0, 2.0, 3.0, 0.0, 0.0, 90.0],
         aux=0.0,
-        pos_config=None,
+        pos_config=PosConfig(
+            side=PosConfigSide.UNSPECIFIED, elbow=PosConfigElbow.UNSPECIFIED,
+            flip=PosConfigFlip.UNSPECIFIED, r180=PosConfigAngle180.UNSPECIFIED,
+            t180=PosConfigAngle180.UNSPECIFIED, s180=PosConfigAngle180.UNSPECIFIED,
+            ex1=False, ex2=False,
+        ),
     ),
     tool_no=0,
     frame_aux_no=0,
 )
 position = response.position
-if isinstance(position, CartesianPositionData) and position.pos is not None:
-    if position.pos.point is not None:
-        print(position.pos.point.x)  # 1.0
-    if position.pos.orient is not None:
-        print(position.pos.orient.rz)  # 90.0
+if isinstance(position, CartesianPositionData):
+    print(position.pos[0])  # x: 1.0
+    print(position.pos[5])  # rz: 90.0
 ```
 
 ## 関連文書

@@ -1,6 +1,7 @@
 import os
 import sys
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import grpc
 
@@ -41,8 +42,7 @@ class IncrementMoveGroup:
     frame_aux_no: int | None = None
 
 
-@dataclass(frozen=True)
-class StartIncrementMoveResponse(APIResponse):
+class StartIncrementMoveResponse(NamedTuple):
     """増分移動の開始応答。
 
     Attributes:
@@ -53,11 +53,12 @@ class StartIncrementMoveResponse(APIResponse):
         task_no (int): 後続の増分移動操作に使用するタスク番号。
     """
 
+    status: StatusCode
+    timestamp: int | None
     task_no: int
 
 
-@dataclass(frozen=True)
-class StopIncrementMoveResponse(APIResponse):
+class StopIncrementMoveResponse(NamedTuple):
     """増分移動の停止応答。
 
     Attributes:
@@ -65,10 +66,11 @@ class StopIncrementMoveResponse(APIResponse):
 
         timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
     """
+    status: StatusCode
+    timestamp: int | None
 
 
-@dataclass(frozen=True)
-class SetIncrementMoveResponse(APIResponse):
+class SetIncrementMoveResponse(NamedTuple):
     """増分移動量の設定応答。
 
     Attributes:
@@ -76,6 +78,8 @@ class SetIncrementMoveResponse(APIResponse):
 
         timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
     """
+    status: StatusCode
+    timestamp: int | None
 
 
 def _integer(value, name, minimum, maximum):

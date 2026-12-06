@@ -3,6 +3,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
+from typing import NamedTuple
 
 import grpc
 
@@ -77,8 +78,7 @@ class AlarmItem:
     date: str
 
 
-@dataclass(frozen=True)
-class GetAlarmErrorResponse(APIResponse):
+class GetAlarmErrorResponse(NamedTuple):
     """エラーとアラームの一覧を含むAlarmControl応答。
 
     分割代入で (status, timestamp, errors, alarms) の順序で受け取り可能。
@@ -98,24 +98,13 @@ class GetAlarmErrorResponse(APIResponse):
             各項目の内容はAlarmItemを参照。項目がなければ空リスト。
     """
 
+    status: StatusCode
+    timestamp: int | None
     errors: list[ErrorItem]
     alarms: list[AlarmItem]
 
-    def __iter__(
-        self,
-    ) -> Iterator[StatusCode | int | None | list[ErrorItem] | list[AlarmItem]]:
-        """応答の各フィールドを分割代入用に返す。
 
-        Returns:
-            Iterator[StatusCode | int | None | list[ErrorItem] | list[AlarmItem]]:
-                status、timestamp、errors、alarmsの順に返すイテレーター。
-                各位置の型はそれぞれの属性の型と同じ。
-        """
-        return iter((self.status, self.timestamp, self.errors, self.alarms))
-
-
-@dataclass(frozen=True)
-class ClearAlarmErrorResponse(APIResponse):
+class ClearAlarmErrorResponse(NamedTuple):
     """アラームクリア結果を含むAlarmControl応答。
 
     分割代入で (status, timestamp) の順序で受け取り可能。
@@ -129,18 +118,11 @@ class ClearAlarmErrorResponse(APIResponse):
             コントローラー内部時刻）。timestamp未設定時はNone。
     """
 
-    def __iter__(self) -> Iterator[StatusCode | int | None]:
-        """応答メタデータを分割代入用に返す。
-
-        Returns:
-            Iterator[StatusCode | int | None]: status、timestampの順に返す
-                イテレーター。各位置の型はそれぞれの属性の型と同じ。
-        """
-        return iter((self.status, self.timestamp))
+    status: StatusCode
+    timestamp: int | None
 
 
-@dataclass(frozen=True)
-class SetAlarmResponse(APIResponse):
+class SetAlarmResponse(NamedTuple):
     """アラーム設定結果を含むAlarmControl応答。
 
     分割代入で (status, timestamp) の順序で受け取り可能。
@@ -154,14 +136,8 @@ class SetAlarmResponse(APIResponse):
             コントローラー内部時刻）。timestamp未設定時はNone。
     """
 
-    def __iter__(self) -> Iterator[StatusCode | int | None]:
-        """応答メタデータを分割代入用に返す。
-
-        Returns:
-            Iterator[StatusCode | int | None]: status、timestampの順に返す
-                イテレーター。各位置の型はそれぞれの属性の型と同じ。
-        """
-        return iter((self.status, self.timestamp))
+    status: StatusCode
+    timestamp: int | None
 
 
 def _alarm_enum_name(value: int, enum_type: Any) -> str:

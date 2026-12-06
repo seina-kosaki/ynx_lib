@@ -100,7 +100,7 @@ def test_send_optional_fields_absent_and_unknown_blending(api, method, rpc, spee
     for name in ("timeout", "task", "tool", "acc", "dec", "blending", "relative", "synchronization"):
         assert not request.HasField(name)
     assert not request.target.HasField("frame_aux_no")
-    assert result.target_id is None
+    assert result.target_id == 0
     for control in (BlendingControl.PD, 987, -(2**31)):
         getattr(api, method)(0, PulsePos([]), speed, blending=BlendingAttr(control, 1.0))
         assert getattr(api.stub, rpc).call_args.args[0].blending.control == control
@@ -258,6 +258,25 @@ def test_send_failure_keeps_result_and_proto_status(api, method, rpc, speed, _re
     result = getattr(api, method)(0, PulsePos([]), speed)
     assert result.status == StatusCode(status, motion_api_pb2.SendTargetResponseStatus.Name(status))
     assert result.target_id == 42
+
+
+@pytest.mark.parametrize("method,rpc,speed,_response_type", SEND_RPCS)
+@pytest.mark.parametrize("status", [1, 2])
+def test_send_missing_and_present_zero_result(api, method, rpc, speed, _response_type, status):
+    proto = getattr(api.stub, rpc).return_value
+    proto.status = status
+    proto.ClearField("timestamp")
+    assert not proto.HasField("result")
+    missing = getattr(api, method)(0, PulsePos([]), speed)
+    assert missing.status.code == status and missing.timestamp is None
+    assert type(missing.target_id) is int and missing.target_id == 0
+    assert not proto.HasField("result")
+    proto.result.target_id = 0
+    assert proto.HasField("result")
+    present = getattr(api, method)(0, PulsePos([]), speed)
+    assert present.target_id == missing.target_id
+    proto.result.target_id = -7
+    assert getattr(api, method)(0, PulsePos([]), speed).target_id == -7
 
 
 def test_receive_failure_and_unknown_received_status(api):

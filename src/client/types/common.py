@@ -25,7 +25,7 @@ class StatusCode:
 class APIResponse:
     """statusとtimestampを含むAPI応答メタデータ。
 
-    すべてのAPI応答型はこの基クラスを継承し、status と timestamp を必ず含む。
+    この基クラスを継承する応答はstatus と timestamp を含む。
     分割代入では共通属性に続いて応答固有の属性を宣言順に返す。
 
     Attributes:

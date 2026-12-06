@@ -1,6 +1,7 @@
 import os
 import sys
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import grpc
 
@@ -12,8 +13,7 @@ from ..exceptions import YNXTransportError, YNXValidationError
 from ..types.common import APIResponse, StatusCode
 
 
-@dataclass(frozen=True)
-class StartMotionResponse(APIResponse):
+class StartMotionResponse(NamedTuple):
     """動作開始応答。
 
     Attributes:
@@ -21,10 +21,11 @@ class StartMotionResponse(APIResponse):
 
         timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
     """
+    status: StatusCode
+    timestamp: int | None
 
 
-@dataclass(frozen=True)
-class StopMotionResponse(APIResponse):
+class StopMotionResponse(NamedTuple):
     """動作停止応答。
 
     Attributes:
@@ -32,10 +33,11 @@ class StopMotionResponse(APIResponse):
 
         timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
     """
+    status: StatusCode
+    timestamp: int | None
 
 
-@dataclass(frozen=True)
-class AbortMotionResponse(APIResponse):
+class AbortMotionResponse(NamedTuple):
     """動作中止応答。
 
     Attributes:
@@ -43,6 +45,8 @@ class AbortMotionResponse(APIResponse):
 
         timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
     """
+    status: StatusCode
+    timestamp: int | None
 
 
 def _call(method_name, rpc, request, timeout):

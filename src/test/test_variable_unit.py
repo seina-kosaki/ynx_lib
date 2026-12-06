@@ -1,6 +1,7 @@
 import math
 from dataclasses import replace
 from enum import IntEnum
+from typing import get_type_hints
 from unittest.mock import Mock
 
 import grpc
@@ -9,7 +10,10 @@ import pytest
 from src.client.exceptions import YNXTransportError, YNXValidationError
 from src.client.services import variable
 from src.client.types.common import StatusCode
-from src.client.types.position import CartesianPos, PosConfig, PositionType, PulsePos
+from src.client.types.position import (
+    CartesianPos, PosConfig, PosConfigAngle180, PosConfigElbow, PosConfigFlip,
+    PosConfigSide, PositionType, PulsePos,
+)
 from gen import timestamp_pb2, variable_api_pb2
 
 
@@ -173,18 +177,163 @@ def test_cartesian_presence_and_position_type(api, field, position_type):
     api.stub.GetRobotPosVariable.return_value = proto
     result = api.get_robot_pos_variable(1)
     assert result.position_type == position_type and result.tool_no == 5 and result.frame_aux_no == 7
-    assert result.position == variable.CartesianPositionData(None, 0.0, None)
+    assert result.position == _empty_cartesian()
     cart.pos.SetInParent()
     result = api.get_robot_pos_variable(1)
-    assert result.position.pos == variable.PositionFrame(None, None)
+    assert result.position.pos == _empty_cartesian().pos
     cart.pos.point.x, cart.pos.point.y, cart.pos.point.z = 1.0, 2.0, 3.0
     result = api.get_robot_pos_variable(1)
-    assert result.position.pos == variable.PositionFrame(variable.PositionPoint(1.0, 2.0, 3.0), None)
+    assert result.position.pos == [1.0, 2.0, 3.0, 0.0, 0.0, 0.0]
     cart.pos.orient.rx, cart.pos.orient.ry, cart.pos.orient.rz = 4.0, 5.0, 6.0
     cart.pos_config.side = 987
     result = api.get_robot_pos_variable(1)
-    assert result.position.pos.orient == variable.PositionOrientation(4.0, 5.0, 6.0)
+    assert result.position.pos == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
     assert result.position.pos_config.side == 987
+
+
+def _empty_cartesian():
+    return variable.CartesianPositionData(
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        0.0,
+        PosConfig(PosConfigSide.UNSPECIFIED, PosConfigElbow.UNSPECIFIED,
+                  PosConfigFlip.UNSPECIFIED, PosConfigAngle180.UNSPECIFIED,
+                  PosConfigAngle180.UNSPECIFIED, PosConfigAngle180.UNSPECIFIED, False, False),
+    )
+
+
+def test_cartesian_response_field_annotations_are_not_optional():
+    assert get_type_hints(variable.CartesianPositionData) == {
+        "pos": list[float], "aux": float, "pos_config": PosConfig,
+    }
+
+
+@pytest.mark.parametrize("kind", ["robot", "base"])
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("status", [1, 2])
+@pytest.mark.parametrize("missing", ["all", "pos", "point", "orient", "pos_config", "none"])
+def test_cartesian_defaults_partial_values_and_presence(api, kind, streaming, status, missing):
+    rpc = f"Get{kind.title()}PosVariable" + ("Stream" if streaming else "")
+    proto = getattr(variable_api_pb2, rpc + "Response")(status=status)
+    cart = proto.base
+    cart.SetInParent()
+    cart.aux = 9.0
+    if missing not in ("all", "pos"):
+        cart.pos.SetInParent()
+        if missing != "point":
+            cart.pos.point.x = 1.5
+        if missing != "orient":
+            cart.pos.orient.rz = -2.5
+    if missing not in ("all", "pos_config"):
+        cart.pos_config.side = 987
+        cart.pos_config.elbow = 1
+        cart.pos_config.ex1 = True
+    before = proto.SerializeToString()
+    stub = getattr(api.stub, rpc)
+    stub.return_value = FakeStream([proto]) if streaming else proto
+    method = getattr(api, f"get_{kind}_pos_variable" + ("_stream" if streaming else ""))
+    result = next(method(0, 1)) if streaming else method(0)
+    assert result.status.code == status and result.timestamp is None
+    assert result.position_type is PositionType.BASE
+    position = result.position
+    assert type(position) is variable.CartesianPositionData
+    assert type(position.pos) is list
+    assert len(position.pos) == 6 and all(type(value) is float for value in position.pos)
+    assert not isinstance(position, CartesianPos)
+    assert type(position.pos_config) is PosConfig
+    assert position.aux == 9.0
+    assert position.pos == [
+        1.5 if missing not in ("all", "pos", "point") else 0.0, 0.0, 0.0,
+        0.0, 0.0, -2.5 if missing not in ("all", "pos", "orient") else 0.0,
+    ]
+    config = position.pos_config
+    if missing in ("all", "pos_config"):
+        assert config == _empty_cartesian().pos_config
+        assert config.side is PosConfigSide.UNSPECIFIED
+        assert config.elbow is PosConfigElbow.UNSPECIFIED
+        assert config.flip is PosConfigFlip.UNSPECIFIED
+        assert config.r180 is config.t180 is config.s180 is PosConfigAngle180.UNSPECIFIED
+        assert config.ex1 is config.ex2 is False
+    else:
+        assert type(config.side) is int and config.side == 987
+        assert config.elbow is PosConfigElbow.UPPER and config.ex1 is True
+    assert proto.SerializeToString() == before
+
+
+@pytest.mark.parametrize("kind", ["robot", "base"])
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("status", [1, 2])
+def test_cartesian_coordinate_order_and_metadata(api, kind, streaming, status):
+    rpc = f"Get{kind.title()}PosVariable" + ("Stream" if streaming else "")
+    proto = getattr(variable_api_pb2, rpc + "Response")(
+        status=status, timestamp=timestamp_pb2.Timestamp(time=456)
+    )
+    cart = proto.base
+    cart.pos.point.x, cart.pos.point.y, cart.pos.point.z = 1.0, -2.0, 3.0
+    cart.pos.orient.rx, cart.pos.orient.ry, cart.pos.orient.rz = -4.0, 5.0, -6.0
+    cart.aux = 7.0
+    cart.pos_config.flip = 987
+    if kind == "robot":
+        proto.tool_no = 8
+        proto.frame_aux_no = 9
+    stub = getattr(api.stub, rpc)
+    stub.return_value = FakeStream([proto, proto]) if streaming else proto
+    method = getattr(api, f"get_{kind}_pos_variable" + ("_stream" if streaming else ""))
+    results = list(method(0, 1)) if streaming else [method(0)]
+    assert len(results) == (2 if streaming else 1)
+    for result in results:
+        assert result.status == StatusCode(
+            status, "STATUS_SUCCESS" if status == 1 else "STATUS_UNKNOWN_ERROR"
+        )
+        assert result.timestamp == 456 and result.position_type is PositionType.BASE
+        assert type(result.position) is variable.CartesianPositionData
+        assert type(result.position.pos) is list
+        assert result.position.pos == [1.0, -2.0, 3.0, -4.0, 5.0, -6.0]
+        assert all(type(value) is float for value in result.position.pos)
+        assert result.position.aux == 7.0
+        assert type(result.position.pos_config.flip) is int
+        assert result.position.pos_config.flip == 987
+        if kind == "robot":
+            assert (result.tool_no, result.frame_aux_no) == (8, 9)
+
+
+@pytest.mark.parametrize("kind", ["robot", "base", "station"])
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("status", [1, 2])
+def test_empty_pulse_and_unselected_oneof(api, kind, streaming, status):
+    rpc = f"Get{kind.title()}PosVariable" + ("Stream" if streaming else "")
+    proto = getattr(variable_api_pb2, rpc + "Response")(status=status)
+    stub = getattr(api.stub, rpc)
+    method = getattr(api, f"get_{kind}_pos_variable" + ("_stream" if streaming else ""))
+    def get():
+        stub.return_value = FakeStream([proto]) if streaming else proto
+        return next(method(0, 1)) if streaming else method(0)
+    assert proto.WhichOneof("pos") is None
+    absent = get()
+    assert absent.position_type is None and absent.position is None and absent.timestamp is None
+    proto.pulse.SetInParent()
+    assert proto.WhichOneof("pos") == "pulse"
+    selected = get()
+    assert selected.status.code == status
+    assert selected.position_type is PositionType.PULSE and selected.position == PulsePos([])
+
+
+@pytest.mark.parametrize("kind", ["robot", "base"])
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("status", [1, 2])
+def test_cartesian_empty_and_explicit_zero_are_indistinguishable(api, kind, streaming, status):
+    rpc = f"Get{kind.title()}PosVariable" + ("Stream" if streaming else "")
+    proto = getattr(variable_api_pb2, rpc + "Response")(status=status)
+    proto.base.SetInParent()
+    stub = getattr(api.stub, rpc)
+    method = getattr(api, f"get_{kind}_pos_variable" + ("_stream" if streaming else ""))
+    def get():
+        stub.return_value = FakeStream([proto]) if streaming else proto
+        return next(method(0, 1)) if streaming else method(0)
+    empty = get().position
+    proto.base.pos.point.SetInParent()
+    proto.base.pos.orient.SetInParent()
+    proto.base.pos_config.SetInParent()
+    assert get().position == empty == _empty_cartesian()
 
 
 @pytest.mark.parametrize("position_type,field", [

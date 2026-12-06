@@ -26,7 +26,7 @@
 ## 全RPC共通の入出力・エラー
 
 - `timeout`はgRPC通信のtimeoutで、`None`なら無制限としてそのままgRPCへ渡す。既存サービスに準じ`int`、`float`、`None`を受け付け、`bool`や文字列などは送信前に`YNXValidationError`とする。暗黙変換や根拠のない値域制限は行わない。
-- 各RPCは対応する独自レスポンス型を返す。共通`APIResponse`メタデータの`status: StatusCode`と`timestamp: int | None`を直下に公開し、汎用`value`やprotobuf型を公開しない。timestampが応答に存在しない場合は`None`。
+- 各RPCは対応する独自の`NamedTuple`レスポンス型を返す。共通属性の`status: StatusCode`と`timestamp: int | None`を直下に公開し、汎用`value`やprotobuf型を公開しない。timestampが応答に存在しない場合は`None`。
 - 各レスポンスのメーカーstatus定義は共通で、`STATUS_UNSPECIFIED` = 0、`STATUS_SUCCESS` = 1、`STATUS_UNKNOWN_ERROR` = 2。`StatusCode`は番号とメーカー名を保持し、未知の番号は`UNKNOWN_STATUS_<番号>`という名前で保持する。
 - コントローラーstatusが失敗でも例外にせず応答に保持する。gRPC接続・通信・タイムアウト失敗は`YNXTransportError`とする。
 - 以上は3 RPCすべてに適用し、その他は[Python API共通契約](./ynx-lib-api.md)と[パッケージ共通仕様](../ynx_lib-package-spec.md)に従う。

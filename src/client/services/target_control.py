@@ -1,6 +1,7 @@
 import os
 import sys
 from dataclasses import dataclass
+from typing import NamedTuple
 from enum import IntEnum
 
 import grpc
@@ -78,8 +79,7 @@ class BlendingAttr:
     value: float
 
 
-@dataclass(frozen=True)
-class SendJointMotionTargetResponse(APIResponse):
+class SendJointMotionTargetResponse(NamedTuple):
     """関節動作ターゲット送信応答。
 
     Attributes:
@@ -87,15 +87,16 @@ class SendJointMotionTargetResponse(APIResponse):
 
         timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
 
-        target_id (int | None): 受理されたターゲットID。
+        target_id (int): 受理されたターゲットID。不在時は0。
             応答にresultがない場合はNone。
     """
 
-    target_id: int | None
+    status: StatusCode
+    timestamp: int | None
+    target_id: int
 
 
-@dataclass(frozen=True)
-class SendLinearMotionTargetResponse(APIResponse):
+class SendLinearMotionTargetResponse(NamedTuple):
     """直動ターゲット送信応答。
 
     Attributes:
@@ -103,15 +104,16 @@ class SendLinearMotionTargetResponse(APIResponse):
 
         timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
 
-        target_id (int | None): 受理されたターゲットID。
+        target_id (int): 受理されたターゲットID。不在時は0。
             応答にresultがない場合はNone。
     """
 
-    target_id: int | None
+    status: StatusCode
+    timestamp: int | None
+    target_id: int
 
 
-@dataclass(frozen=True)
-class ClearTargetResponse(APIResponse):
+class ClearTargetResponse(NamedTuple):
     """ターゲットキュー消去応答。
 
     Attributes:
@@ -119,10 +121,11 @@ class ClearTargetResponse(APIResponse):
 
         timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
     """
+    status: StatusCode
+    timestamp: int | None
 
 
-@dataclass(frozen=True)
-class ReceiveTargetResponse(APIResponse):
+class ReceiveTargetResponse(NamedTuple):
     """ターゲットの実行状態と進捗を含む応答。
 
     Attributes:
@@ -134,6 +137,8 @@ class ReceiveTargetResponse(APIResponse):
             未知値の名前はUNKNOWN_RECEIVED_TARGET_STATUS_<番号>。
     """
 
+    status: StatusCode
+    timestamp: int | None
     received_target_status: StatusCode
 
 
@@ -346,7 +351,7 @@ class TargetControlAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
 
-                target_id (int | None): 受理されたターゲットID。
+                target_id (int): 受理されたターゲットID。不在時は0。
                     応答にresultがない場合はNone。
         """
         request = _send_request(
@@ -356,7 +361,7 @@ class TargetControlAPI:
         )
         response = _call("SendJointMotionTarget", self.stub.SendJointMotionTarget, request, timeout)
         return SendJointMotionTargetResponse(
-            target_id=response.result.target_id if response.HasField("result") else None,
+            target_id=response.result.target_id,
             **_metadata(response, motion_api_pb2.SendTargetResponseStatus),
         )
 
@@ -411,7 +416,7 @@ class TargetControlAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
 
-                target_id (int | None): 受理されたターゲットID。
+                target_id (int): 受理されたターゲットID。不在時は0。
                     応答にresultがない場合はNone。
         """
         request = _send_request(
@@ -421,7 +426,7 @@ class TargetControlAPI:
         )
         response = _call("SendLinearMotionTarget", self.stub.SendLinearMotionTarget, request, timeout)
         return SendLinearMotionTargetResponse(
-            target_id=response.result.target_id if response.HasField("result") else None,
+            target_id=response.result.target_id,
             **_metadata(response, motion_api_pb2.SendTargetResponseStatus),
         )
 

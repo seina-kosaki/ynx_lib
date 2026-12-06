@@ -17,7 +17,7 @@ import pytest
 
 from src.client.exceptions import YNXTransportError, YNXValidationError
 from src.client.services.io import IOWrite, IOServiceAPI
-from src.client.services.mode_get import ModeGetAPI
+from src.client.services.mode_get import ModeGetAPI, ModeType, SecurityModeType
 from src.client.services.realtime_monitor import RealtimeMonitorAPI
 from src.client.services.system_info import SystemInfoAPI
 from src.client.services.variable import VariableAPI
@@ -162,6 +162,12 @@ def response_fields(service, api):
     return ["status", "timestamp", *specific]
 
 
+def response_field_names(response_type):
+    if issubclass(response_type, tuple) and hasattr(response_type, "_fields"):
+        return response_type._fields
+    return tuple(field.name for field in fields(response_type))
+
+
 def setup_service(monkeypatch, service):
     module_name, cls = MODULES[service]
     script = importlib.import_module("src.test_service." + module_name)
@@ -179,36 +185,41 @@ def setup_service(monkeypatch, service):
         response_name = "".join(part.capitalize() if part != "io" else "IO"
                                 for part in api.split("_")) + "Response"
         response_type = getattr(response_module, response_name)
-        assert [field.name for field in fields(response_type)] == response_fields(service, api)
+        names = response_field_names(response_type)
+        assert list(names) == response_fields(service, api)
         items = []
         for item_index in range(3 if api.endswith("_stream") else 1):
             seed = 1000 + number * 100 + item_index * 10
             values = {}
-            for index, field in enumerate(fields(response_type)):
+            for index, name in enumerate(names):
                 value = seed + index
-                if field.name == "status":
+                if name == "status":
                     value = StatusCode(1, "STATUS_SUCCESS")
-                elif field.name == "values":
+                elif name == "mode" and service == "mode":
+                    value = ModeType.TEACH
+                elif name == "security_mode" and service == "mode":
+                    value = SecurityModeType.MANAGEMENT
+                elif name == "values":
                     value = [seed + index, seed + index + 1]
-                elif field.name in ("pulse_pos", "position"):
+                elif name in ("pulse_pos", "position"):
                     value = PulsePos([seed + index])
-                elif field.name == "axes_pos":
+                elif name == "axes_pos":
                     value = AxesPos([float(seed + index)])
-                elif field.name == "cartesian_pos":
+                elif name == "cartesian_pos":
                     value = CartesianPos(
                         [float(seed + index)] * 6, 0.,
                         PosConfig(1, 1, 1, 1, 1, 1, False, False))
-                elif field.name == "trq":
+                elif name == "trq":
                     value = [float(seed + index)]
-                elif field.name == "position_type":
+                elif name == "position_type":
                     value = PositionType.PULSE
-                elif field.name == "string_version_firmware" or field.name == "value" and "string" in api:
+                elif name == "string_version_firmware" or name == "value" and "string" in api:
                     value = f"{api}-{seed}"
-                elif field.name == "value" and "real" in api:
+                elif name == "value" and "real" in api:
                     value = float(seed) + .5
-                elif field.name in ("version", "properties"):
+                elif name in ("version", "properties"):
                     value = None
-                values[field.name] = value
+                values[name] = value
             items.append(response_type(**values))
         responses[api] = items
         result = items[0]
@@ -218,7 +229,7 @@ def setup_service(monkeypatch, service):
 
         def invoke(*args, name=api, result=result, **kwargs):
             events.append(("call", name))
-            return result
+            return result if name.endswith("_stream") else responses[name][0]
         getattr(service_mock, api).side_effect = invoke
     return SimpleNamespace(
         script=script, client=client, service=service_mock, apis=apis,
@@ -280,8 +291,12 @@ def test_all_apis_in_order_with_arguments_fields_and_cleanup(monkeypatch, capsys
             expected_lines.append(f"API: {api} / 応答型: {type(response).__name__}")
             types = get_type_hints(type(response))
             expected_lines.extend(
-                f"{field.name}: {public_type_name(types[field.name])} = {getattr(response, field.name)!r}"
-                for field in fields(response))
+                f"{name}: {public_type_name(types[name])} = {getattr(response, name)!r}"
+                for name in response_field_names(type(response)))
+            if service == "mode":
+                name = "mode" if api == "get_mode" else "security_mode"
+                member = getattr(response, name)
+                expected_lines.extend([f"{name}.name: {member.name}", f"{name}.value: {member.value}"])
         if api in case.streams:
             expected_events.append(("cancel", api))
             case.streams[api].cancel.assert_called_once_with()
@@ -298,8 +313,8 @@ def test_failure_status_is_displayed_and_all_operations_continue(
         monkeypatch, capsys, caplog, service, api, code, name):
     case = setup_service(monkeypatch, service)
     caplog.set_level(logging.INFO)
-    for response in case.responses[api]:
-        object.__setattr__(response, "status", StatusCode(code, name))
+    for index, response in enumerate(case.responses[api]):
+        case.responses[api][index] = response._replace(status=StatusCode(code, name))
     assert case.script.main() == 0
     assert capsys.readouterr().out == "" and name in caplog.text
     assert [entry[0] for entry in case.service.mock_calls] == case.apis
@@ -415,7 +430,7 @@ def forbidden(*args, **kwargs):
 grpc.insecure_channel = forbidden
 sys.path.insert(0, sys.argv[1])
 from src.client import rcs_client
-from src.client.services.mode_get import GetModeResponse, GetSecurityModeResponse, ModeType
+from src.client.services.mode_get import GetModeResponse, GetSecurityModeResponse, ModeType, SecurityModeType
 from src.client.types.common import StatusCode
 class Mode:
     def get_mode(self, timeout):
@@ -423,7 +438,7 @@ class Mode:
         return GetModeResponse(StatusCode(1, "STATUS_SUCCESS"), 123, ModeType.TEACH, 1)
     def get_security_mode(self, timeout):
         assert timeout == 5
-        return GetSecurityModeResponse(StatusCode(1, "STATUS_SUCCESS"), 124, 1)
+        return GetSecurityModeResponse(StatusCode(1, "STATUS_SUCCESS"), 124, SecurityModeType.OPERATION)
 class Client:
     def __init__(self):
         self.mode = Mode()
@@ -444,11 +459,15 @@ runpy.run_path(sys.argv[2], run_name="__main__")
         "API: get_mode / 応答型: GetModeResponse",
         "status: StatusCode = StatusCode(code=1, name='STATUS_SUCCESS')",
         "timestamp: int | None = 123",
-        "mode: ModeType | int = <ModeType.TEACH:",
+        "mode: ModeType = <ModeType.TEACH:",
         "remote: int = 1",
+        "mode.name: TEACH",
+        "mode.value: 1",
         "API: get_security_mode / 応答型: GetSecurityModeResponse",
         "timestamp: int | None = 124",
-        "security_mode: SecurityModeType | int = 1",
+        "security_mode: SecurityModeType = <SecurityModeType.OPERATION:",
+        "security_mode.name: OPERATION",
+        "security_mode.value: 1",
     ):
         assert line in result.stderr
         assert line in log

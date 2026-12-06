@@ -1,8 +1,7 @@
 import os
 import sys
-from dataclasses import dataclass
 from enum import IntEnum
-from typing import Any
+from typing import Any, NamedTuple
 
 import grpc
 
@@ -11,14 +10,13 @@ sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "
 from gen import mode_get_pb2, mode_get_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
-from ..types.common import APIResponse, StatusCode
+from ..types.common import StatusCode
 
 
 class ModeType(IntEnum):
     """動作モード。
 
-    GetModeは既知値をメンバーとして返し、未知値を素のintで返す。
-    メンバーはnameとvalueを持つが、未知のintは持たない。
+    GetModeは定義済みのメンバーを返し、未知値ではValueErrorを送出する。
 
     Attributes:
         UNSPECIFIED (int): 0、未指定。
@@ -36,9 +34,7 @@ class ModeType(IntEnum):
 class SecurityModeType(IntEnum):
     """セキュリティモード。
 
-    GetSecurityModeは既知値をメンバー、
-    未知値を素のintで返す。メンバーはnameとvalueを持つが、
-    未知のintは持たない。
+    GetSecurityModeは定義済みのメンバーを返し、未知値ではValueErrorを送出する。
 
     Attributes:
         UNSPECIFIED (int): 0、未指定。
@@ -62,38 +58,39 @@ class SecurityModeType(IntEnum):
     ONETIME_MANAGEMENT = 5
 
 
-@dataclass(frozen=True)
-class GetModeResponse(APIResponse):
+class GetModeResponse(NamedTuple):
     """動作モード取得応答。
 
     Attributes:
         status (StatusCode): 取得結果の番号とメーカー定義名。
 
-        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+        timestamp (int | None): 応答時刻。未設定時はNone。
 
-        mode (ModeType | int): 動作モード。未知の値はintで保持する。
+        mode (ModeType): 動作モード。
 
         remote (int): コントローラーが返したリモート状態の値。
     """
 
-    mode: ModeType | int
+    status: StatusCode
+    timestamp: int | None
+    mode: ModeType
     remote: int
 
 
-@dataclass(frozen=True)
-class GetSecurityModeResponse(APIResponse):
+class GetSecurityModeResponse(NamedTuple):
     """セキュリティモード取得応答。
 
     Attributes:
         status (StatusCode): 取得結果の番号とメーカー定義名。
 
-        timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+        timestamp (int | None): 応答時刻。未設定時はNone。
 
-        security_mode (SecurityModeType | int): セキュリティモード。
-            未知の値はintで保持する。
+        security_mode (SecurityModeType): セキュリティモード。
     """
 
-    security_mode: SecurityModeType | int
+    status: StatusCode
+    timestamp: int | None
+    security_mode: SecurityModeType
 
 
 def _mode_status(status: int, enum_type: Any) -> StatusCode:
@@ -110,11 +107,11 @@ def _mode_timestamp(response: Any) -> int | None:
     return response.timestamp.time
 
 
-def _to_enum(enum_type: Any, value: int) -> Any:
+def _to_enum(enum_type: Any, value: int, field: str) -> Any:
     try:
         return enum_type(value)
-    except ValueError:
-        return value
+    except ValueError as exc:
+        raise ValueError(f"{field}: 未定義の値 {value}") from exc
 
 
 def _validate_timeout(timeout: float | None) -> None:
@@ -172,11 +169,19 @@ class ModeGetAPI:
 
                 status (StatusCode): 取得結果の番号とメーカー定義名。
 
-                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+                timestamp (int | None): 応答時刻。未設定時はNone。
 
-                mode (ModeType | int): 動作モード。未知の値はint。
+                mode (ModeType): 動作モード。nameは名称、valueは数値。
 
                 remote (int): コントローラーが返したリモート状態の値。
+
+        Raises:
+            ValueError: modeが定義外の値の場合。
+
+        Example:
+            status, timestamp, mode_value, remote = api.get_mode()
+            print(mode_value.name)   # モードの名称
+            print(mode_value.value)  # モードの数値
         """
         _validate_timeout(timeout)
         response = _call_mode_rpc(
@@ -185,7 +190,7 @@ class ModeGetAPI:
         return GetModeResponse(
             status=_mode_status(response.status, mode_get_pb2.GetModeResponse.Status),
             timestamp=_mode_timestamp(response),
-            mode=_to_enum(ModeType, response.mode),
+            mode=_to_enum(ModeType, response.mode, "mode"),
             remote=response.remote,
         )
 
@@ -202,17 +207,16 @@ class ModeGetAPI:
 
                 status (StatusCode): 取得結果の番号とメーカー定義名。
 
-                timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
+                timestamp (int | None): 応答時刻。未設定時はNone。
 
-                security_mode (SecurityModeType | int): セキュリティモード。
-                    未知の値はint。
+                security_mode (SecurityModeType): セキュリティモード。
+
+        Raises:
+            ValueError: security_modeが定義外の値の場合。
 
         Example:
-            mode = response.security_mode
-            if isinstance(mode, SecurityModeType):
-                print(mode.name, mode.value)
-            else:
-                print(mode)  # 未知値はintでありname/valueを持たない。
+            status, timestamp, mode = api.get_security_mode()
+            print(mode.name, mode.value)
         """
         _validate_timeout(timeout)
         response = _call_mode_rpc(
@@ -226,5 +230,5 @@ class ModeGetAPI:
                 response.status, mode_get_pb2.GetSecurityModeResponse.Status
             ),
             timestamp=_mode_timestamp(response),
-            security_mode=_to_enum(SecurityModeType, response.security_mode),
+            security_mode=_to_enum(SecurityModeType, response.security_mode, "security_mode"),
         )

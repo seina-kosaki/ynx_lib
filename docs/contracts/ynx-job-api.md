@@ -18,7 +18,7 @@
 各メソッドはgRPC通信の`timeout: float | None = None`を任意に受け取る。
 これはコントローラー固有の待ち時間とは別である。
 
-各RPCはRPC固有レスポンス型を返す。レスポンス型は共通の`APIResponse`メタデータを持ち、
+各RPCはRPC固有の`NamedTuple`レスポンス型を返し、
 `status`、`timestamp`、結果を同じオブジェクトの直下に公開する。
 汎用`value`属性やprotobufのメッセージ階層を公開しない。
 
