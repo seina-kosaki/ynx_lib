@@ -4,6 +4,7 @@
 
 RPC固有の結果データを、実装済みの低レベルサービスで共通形式により公開する。対象は既存サービスのPythonクライアントAPIが返すunary応答と、ストリームがyieldする各応答である。ストリームオブジェクト自体は対象にしない。
 
+- 位置取得応答の変更: Monitorの12 RPCとVariableの6 RPCは座標を直接`position`として公開する。変更後の契約と受け入れ条件は[Monitor](./contracts/ynx-monitor-api.md)・[Variable](./contracts/ynx-variable-api.md)に従う。入力、Set、通信、エラー、欠損処理、ストリーム制御は変更しない。
 - 今回の変更: NamedTuple化済みのModeを除く10サービスの62 RPC（単発46、ストリーム16）の各応答をNamedTuple化し、直接分割の位置ごとの静的型推論と属性アクセスを実現する。
 - フロントエンド: No
 - 独立したバックエンド/APIサーバー: No
@@ -44,7 +45,7 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 
 ### RPCごとの属性型・分割代入順
 
-表の「分割代入順」は全属性を省略せず記す。`status`と`timestamp`の後は、現行の応答型にあるRPC固有フィールド宣言順を維持する。共通属性は常に先頭に置く。
+表の「分割代入順」は全属性を省略せず記す。`status`と`timestamp`の後は、表に示すRPC固有フィールド順とする。共通属性は常に先頭に置く。
 
 #### AlarmControl
 
@@ -84,19 +85,19 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 
 | RPC / 応答型 | 分割代入順（型・内容） |
 |---|---|
-| `GetPulse` / `GetPulseResponse` | `status: StatusCode`、`timestamp: int \| None`、`pulse_pos: PulsePos`（パルス座標） |
-| `GetAxesPos` / `GetAxesPosResponse` | `status: StatusCode`、`timestamp: int \| None`、`axes_pos: AxesPos`（軸角度座標） |
-| `GetCartesianPos` / `GetCartesianPosResponse` | `status: StatusCode`、`timestamp: int \| None`、`cartesian_pos: CartesianPos`（直交座標）、`tool_no: int`（応答のツール番号） |
-| `GetFeedbackPulse` / `GetFeedbackPulseResponse` | `status: StatusCode`、`timestamp: int \| None`、`pulse_pos: PulsePos`（フィードバックパルス座標） |
-| `GetFeedbackAxesPos` / `GetFeedbackAxesPosResponse` | `status: StatusCode`、`timestamp: int \| None`、`axes_pos: AxesPos`（フィードバック軸角度座標） |
-| `GetFeedbackCartesianPos` / `GetFeedbackCartesianPosResponse` | `status: StatusCode`、`timestamp: int \| None`、`cartesian_pos: CartesianPos`（フィードバック直交座標）、`tool_no: int`（応答のツール番号） |
+| `GetPulse` / `GetPulseResponse` | `status: StatusCode`、`timestamp: int \| None`、`position: list[int]` |
+| `GetAxesPos` / `GetAxesPosResponse` | `status: StatusCode`、`timestamp: int \| None`、`position: list[float]` |
+| `GetCartesianPos` / `GetCartesianPosResponse` | `status: StatusCode`、`timestamp: int \| None`、`position: list[float]`、`info: MonitorCartesianInfo` |
+| `GetFeedbackPulse` / `GetFeedbackPulseResponse` | `status: StatusCode`、`timestamp: int \| None`、`position: list[int]` |
+| `GetFeedbackAxesPos` / `GetFeedbackAxesPosResponse` | `status: StatusCode`、`timestamp: int \| None`、`position: list[float]` |
+| `GetFeedbackCartesianPos` / `GetFeedbackCartesianPosResponse` | `status: StatusCode`、`timestamp: int \| None`、`position: list[float]`、`info: MonitorCartesianInfo` |
 | `GetFeedbackTorque` / `GetFeedbackTorqueResponse` | `status: StatusCode`、`timestamp: int \| None`、`trq: list[float]`（トルク値配列） |
-| `GetPulseStream` / `GetPulseStreamResponse`（各yield） | `status: StatusCode`、`timestamp: int \| None`、`pulse_pos: PulsePos`（パルス座標） |
-| `GetAxesPosStream` / `GetAxesPosStreamResponse`（各yield） | `status: StatusCode`、`timestamp: int \| None`、`axes_pos: AxesPos`（軸角度座標） |
-| `GetCartesianPosStream` / `GetCartesianPosStreamResponse`（各yield） | `status: StatusCode`、`timestamp: int \| None`、`cartesian_pos: CartesianPos`（直交座標）、`tool_no: int`（応答のツール番号） |
-| `GetFeedbackPulseStream` / `GetFeedbackPulseStreamResponse`（各yield） | `status: StatusCode`、`timestamp: int \| None`、`pulse_pos: PulsePos`（フィードバックパルス座標）、`tool_no: int`（応答のツール番号） |
-| `GetFeedbackAxesPosStream` / `GetFeedbackAxesPosStreamResponse`（各yield） | `status: StatusCode`、`timestamp: int \| None`、`axes_pos: AxesPos`（フィードバック軸角度座標） |
-| `GetFeedbackCartesianPosStream` / `GetFeedbackCartesianPosStreamResponse`（各yield） | `status: StatusCode`、`timestamp: int \| None`、`cartesian_pos: CartesianPos`（フィードバック直交座標）、`tool_no: int`（応答のツール番号） |
+| `GetPulseStream` / `GetPulseStreamResponse`（各yield） | `status: StatusCode`、`timestamp: int \| None`、`position: list[int]` |
+| `GetAxesPosStream` / `GetAxesPosStreamResponse`（各yield） | `status: StatusCode`、`timestamp: int \| None`、`position: list[float]` |
+| `GetCartesianPosStream` / `GetCartesianPosStreamResponse`（各yield） | `status: StatusCode`、`timestamp: int \| None`、`position: list[float]`、`info: MonitorCartesianInfo` |
+| `GetFeedbackPulseStream` / `GetFeedbackPulseStreamResponse`（各yield） | `status: StatusCode`、`timestamp: int \| None`、`position: list[int]`、`info: MonitorFeedbackPulseStreamInfo` |
+| `GetFeedbackAxesPosStream` / `GetFeedbackAxesPosStreamResponse`（各yield） | `status: StatusCode`、`timestamp: int \| None`、`position: list[float]` |
+| `GetFeedbackCartesianPosStream` / `GetFeedbackCartesianPosStreamResponse`（各yield） | `status: StatusCode`、`timestamp: int \| None`、`position: list[float]`、`info: MonitorCartesianInfo` |
 | `GetFeedbackTorqueStream` / `GetFeedbackTorqueStreamResponse`（各yield） | `status: StatusCode`、`timestamp: int \| None`、`trq: list[float]`（トルク値配列） |
 
 #### MotionControl、ServoPowerControl
@@ -137,12 +138,12 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 | `GetDoubleVariable` / `GetDoubleVariableResponse`、`GetDoubleVariableStream` / `GetDoubleVariableStreamResponse` | `status: StatusCode`、`timestamp: int \| None`、`value: int`（既存APIで整数として公開するDOUBLE変数値） |
 | `GetRealVariable` / `GetRealVariableResponse`、`GetRealVariableStream` / `GetRealVariableStreamResponse` | `status: StatusCode`、`timestamp: int \| None`、`value: float`（REAL変数値） |
 | `GetStringVariable` / `GetStringVariableResponse`、`GetStringVariableStream` / `GetStringVariableStreamResponse` | `status: StatusCode`、`timestamp: int \| None`、`value: str`（STRING変数値） |
-| `GetRobotPosVariable` / `GetRobotPosVariableResponse`、`GetRobotPosVariableStream` / `GetRobotPosVariableStreamResponse` | `status: StatusCode`、`timestamp: int \| None`、`position_type: PositionType \| None`、`position: PulsePos \| CartesianPositionData \| None`、`tool_no: int`、`frame_aux_no: int` |
-| `GetBasePosVariable` / `GetBasePosVariableResponse`、`GetBasePosVariableStream` / `GetBasePosVariableStreamResponse` | `status: StatusCode`、`timestamp: int \| None`、`position_type: PositionType \| None`、`position: PulsePos \| CartesianPositionData \| None` |
-| `GetStationPosVariable` / `GetStationPosVariableResponse`、`GetStationPosVariableStream` / `GetStationPosVariableStreamResponse` | `status: StatusCode`、`timestamp: int \| None`、`position_type: PositionType \| None`、`position: PulsePos \| None` |
+| `GetRobotPosVariable` / `GetRobotPosVariableResponse`、`GetRobotPosVariableStream` / `GetRobotPosVariableStreamResponse` | `status: StatusCode`、`timestamp: int \| None`、`position: list[int] \| list[float] \| None`、`info: RobotCartesianInfo \| RobotPulseInfo \| RobotUnselectedInfo` |
+| `GetBasePosVariable` / `GetBasePosVariableResponse`、`GetBasePosVariableStream` / `GetBasePosVariableStreamResponse` | `status: StatusCode`、`timestamp: int \| None`、`position: list[int] \| list[float] \| None`、`info: BaseCartesianInfo \| BasePulseInfo \| BaseUnselectedInfo` |
+| `GetStationPosVariable` / `GetStationPosVariableResponse`、`GetStationPosVariableStream` / `GetStationPosVariableStreamResponse` | `status: StatusCode`、`timestamp: int \| None`、`position: list[int] \| None`、`info: StationPulseInfo \| StationUnselectedInfo` |
 | `SetByteVariable` / `SetByteVariableResponse`、`SetIntegerVariable` / `SetIntegerVariableResponse`、`SetDoubleVariable` / `SetDoubleVariableResponse`、`SetRealVariable` / `SetRealVariableResponse`、`SetStringVariable` / `SetStringVariableResponse`、`SetRobotPosVariable` / `SetRobotPosVariableResponse`、`SetBasePosVariable` / `SetBasePosVariableResponse`、`SetStationPosVariable` / `SetStationPosVariableResponse` | それぞれのSet応答型で`status: StatusCode`、`timestamp: int \| None`のみ |
 
-位置応答の各属性の意味と入れ子データ型は[Variable契約](./contracts/ynx-variable-api.md)に従う。`position_type`と`position`がともに`None`となる条件も同契約に従う。
+位置応答の各属性の意味と付加情報型は[Variable契約](./contracts/ynx-variable-api.md#位置付加情報型)に従う。`info.position_type`と`position`がともに`None`となる条件も同契約に従う。
 
 #### SystemInfo
 
@@ -164,14 +165,14 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 ## 制約・互換性
 
 - 対象の応答に`.as_tuple`を追加しない。dataclass判定、`APIResponse`継承判定、等価比較等は破壊的に変わることを許容する。
-- 属性名・フィールド順と受信値、未知Enum/int値および未知statusの扱いは維持する。不在メッセージに対応する属性の型・値は上記のとおり変更する。Mode用の未知値エラーを他サービスに広げない。
+- 今回の位置取得の属性名・フィールド順は上記のとおり破壊的に変更する。それ以外の属性名・フィールド順、受信値、未知Enum/int値および未知statusの扱いは維持する。不在メッセージは既定値を維持する。Mode用の未知値エラーを他サービスに広げない。
 - RPC入力、RPC呼び出し、通信、エラー、streamの寿命・キャンセル・yieldタイミングは変更しない。
 - `APIResponse`は廃止せず、他への想定外の影響を避けるため既存の動作を維持する。
 - 応答に含まれる実データ`value`（Variableのスカラー取得結果）は維持する。汎用ラッパーの`value`は設けない。
 
 ## 実装状況
 
-実装済み11サービスの各応答は`NamedTuple`であり、`APIResponse`を継承しない。Mode以外の10サービスも同じ応答形式に対応する。
+実装済み11サービスの各応答は`NamedTuple`であり、`APIResponse`を継承しない。位置取得の上記変更は合意済み仕様であり、実装済みであることを意味しない。
 
 各RPCメソッドのdocstringにおける全フィールドの型・内容の説明と、VS Codeホバー表示の確認は、実装後の手動確認を経て整備する。未実装サービスや対象外RPCには変更を広げない。
 
@@ -191,7 +192,7 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 
 ## 実装済みデータ型リファレンス
 
-対象は上記11サービスの入力、応答および応答に内包される独自型・enumである。クライアント、サービス、ストリーム、例外は含めない。以下のモジュールは現行のimportパスであり、リポジトリルートをPythonの探索パスに含めて使う。`ynx_lib`の正式な公開import入口はパッケージ化時に決定する。ルートexportやAPIの動作は変更しない。
+対象は上記11サービスの入力、応答および応答に内包される独自型・enumである。クライアント、サービス、ストリーム、例外は含めない。以下のモジュールはリポジトリルートをPythonの探索パスに含めて使う。位置取得の新しい付加情報型と使用例は変更実装後の契約であり、現行コードではまだ利用できない。`ynx_lib`の正式な公開import入口はパッケージ化時に決定する。ルートexportは今回変更しない。
 
 ### 共通・入力・内包型の一覧
 
@@ -203,9 +204,9 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 | `src.client.types.common` | `APIResponse` | 既存の共通メタデータ型。対象応答は継承しない。[共通属性](#共通応答仕様) |
 | `src.client.types.position` | `PositionType` | Monitor入力、IncrementMove・Target・Variableの位置種別。[値](./contracts/ynx-monitor-api.md#positiontypepostype-enum) |
 | `src.client.types.position` | `TorqueUnit` | Monitorのトルク単位入力。[値](./contracts/ynx-monitor-api.md#torqueunittorqueunittype-enum) |
-| `src.client.types.position` | `PulsePos` | Monitor・Variableの応答、IncrementMove・Target・Variableの位置入力。[属性](./contracts/ynx-monitor-api.md#pulsepos) |
-| `src.client.types.position` | `AxesPos` | Monitor応答、IncrementMove・Target入力。[属性](./contracts/ynx-monitor-api.md#axespos) |
-| `src.client.types.position` | `CartesianPos` | Monitor応答、IncrementMove・Target・Variable入力。[属性](./contracts/ynx-monitor-api.md#cartesianpos) |
+| `src.client.types.position` | `PulsePos` | IncrementMove・Target・Variableの位置入力。[属性](./contracts/ynx-monitor-api.md#pulsepos) |
+| `src.client.types.position` | `AxesPos` | IncrementMove・Target入力。[属性](./contracts/ynx-monitor-api.md#axespos) |
+| `src.client.types.position` | `CartesianPos` | IncrementMove・Target・Variable入力。[属性](./contracts/ynx-monitor-api.md#cartesianpos) |
 | `src.client.types.position` | `PosConfig` | 直交位置の姿勢設定。[属性と各enumの値](./contracts/ynx-monitor-api.md#posconfig) |
 | `src.client.types.position` | `PosConfigSide`、`PosConfigElbow`、`PosConfigFlip`、`PosConfigAngle180` | `PosConfig`の前後・肘・反転・180度区分。[各メンバーと値](./contracts/ynx-monitor-api.md#posconfig) |
 | `src.client.services.alarm_control` | `ErrorItem`、`AlarmItem` | `GetAlarmErrorResponse`の各項目。[全属性](#alarmcontrol)と[意味](./contracts/ynx-alarm-api.md#getalarmerror) |
@@ -214,7 +215,8 @@ RPC固有の結果データを、実装済みの低レベルサービスで共�
 | `src.client.services.increment_move` | `IncrementMoveGroup` | `set_increment_move`のグループごとの入力。[属性](./contracts/ynx-increment-move-api.md#setincrementmove) |
 | `src.client.services.target_control` | `JointSpeedAttr`、`LinearSpeedAttr`、`BlendingAttr` | Target送信の速度・ブレンディング入力。[属性と制約](./contracts/ynx-target-control-api.md#位置属性型と検証)。`vj`は関節速度%、`v`は直線速度mm/秒、`vr`は回転速度度/秒、`control`は制御方式、`value`はブレンディング値mm。 |
 | `src.client.services.target_control` | `BlendingControl` | `BlendingAttr.control`の既知値。[全メンバーと値](./contracts/ynx-target-control-api.md#位置属性型と検証) |
-| `src.client.services.variable` | `CartesianPositionData` | RobotPos・BasePosの直交位置応答型。[全属性](./contracts/ynx-variable-api.md#cartesian応答型) |
+| `src.client.services.realtime_monitor` | `MonitorCartesianInfo`、`MonitorFeedbackPulseStreamInfo` | Monitor位置応答の付加情報。[全属性](./contracts/ynx-monitor-api.md#位置取得応答の付加情報) |
+| `src.client.services.variable` | `RobotCartesianInfo`、`RobotPulseInfo`、`RobotUnselectedInfo`、`BaseCartesianInfo`、`BasePulseInfo`、`BaseUnselectedInfo`、`StationPulseInfo`、`StationUnselectedInfo` | 位置変数応答の付加情報。[全属性](./contracts/ynx-variable-api.md#位置付加情報型) |
 | `src.client.services.system_info` | `VersionFirmware`、`GroupProperties` | SystemInfo応答のバージョンとグループ属性。[VersionFirmware](./contracts/ynx-system-api.md#getfirmwareversionresponse)、[GroupProperties](./contracts/ynx-system-api.md#getgrouppropertiesresponse) |
 | `src.client.services.system_info` | `ControllerType`、`GroupType`、`AxisType` | SystemInfo応答のコントローラー・グループ・軸種別。[全メンバーと値](./contracts/ynx-system-api.md#公開enum) |
 
@@ -248,7 +250,7 @@ Targetの入力属性型:
 
 ### 接続しない使用例
 
-以下は型を直接構築する例であり、クライアント生成や実機接続は行わない。依存パッケージがインストールされた環境で、リポジトリルートから実行する。
+以下は型を直接構築する例であり、クライアント生成や実機接続は行わない。位置応答の例は変更実装後に、依存パッケージがインストールされた環境でリポジトリルートから実行できる。
 
 ```python
 from src.client.types.common import StatusCode
@@ -271,16 +273,16 @@ from src.client.types.position import (
     PositionType, PosConfig, PosConfigSide, PosConfigElbow,
     PosConfigFlip, PosConfigAngle180,
 )
-from src.client.services.variable import (
-    CartesianPositionData, GetRobotPosVariableResponse,
-)
+from src.client.services.variable import RobotCartesianInfo, GetRobotPosVariableResponse
 
 response = GetRobotPosVariableResponse(
     status=StatusCode(code=1, name="STATUS_SUCCESS"),
     timestamp=None,
-    position_type=PositionType.ROBOT,
-    position=CartesianPositionData(
-        pos=[1.0, 2.0, 3.0, 0.0, 0.0, 90.0],
+    position=[1.0, 2.0, 3.0, 0.0, 0.0, 90.0],
+    info=RobotCartesianInfo(
+        position_type=PositionType.ROBOT,
+        tool_no=0,
+        frame_aux_no=0,
         aux=0.0,
         pos_config=PosConfig(
             side=PosConfigSide.UNSPECIFIED, elbow=PosConfigElbow.UNSPECIFIED,
@@ -289,13 +291,10 @@ response = GetRobotPosVariableResponse(
             ex1=False, ex2=False,
         ),
     ),
-    tool_no=0,
-    frame_aux_no=0,
 )
-position = response.position
-if isinstance(position, CartesianPositionData):
-    print(position.pos[0])  # x: 1.0
-    print(position.pos[5])  # rz: 90.0
+status, timestamp, position, info = response
+if isinstance(info, RobotCartesianInfo) and position is not None:
+    print(position[0], position[5], info.tool_no)  # 1.0 90.0 0
 ```
 
 ## 関連文書

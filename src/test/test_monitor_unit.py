@@ -264,7 +264,7 @@ class TestGetPulse:
     def test_get_pulse_success(self, api):
         response = api.get_pulse(group_no=0, timeout=1.5)
         assert isinstance(response, GetPulseResponse)
-        assert response.pulse_pos.pos == [1, 2, 3, 4, 5, 6]
+        assert response.position == [1, 2, 3, 4, 5, 6]
         assert response.status == StatusCode(code=1, name="STATUS_SUCCESS")
         assert response.timestamp == 100
         assert api.stub.call == 1.5
@@ -294,7 +294,7 @@ class TestGetPulse:
         result = api.get_pulse(group_no=0)
         assert result.status == StatusCode(code=status, name=name)
         assert result.timestamp == 100
-        assert result.pulse_pos.pos == [1, 2, 3, 4, 5, 6]
+        assert result.position == [1, 2, 3, 4, 5, 6]
 
     def test_get_pulse_transport_error(self, api):
         api.stub.error = FakeRpcError()
@@ -307,7 +307,7 @@ class TestGetAxesPos:
     def test_get_axes_pos_success(self, api):
         response = api.get_axes_pos(group_no=1)
         assert isinstance(response, GetAxesPosResponse)
-        assert response.axes_pos.pos == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        assert response.position == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
         assert response.status.code == 1
 
     def test_get_axes_pos_transport_error(self, api):
@@ -323,16 +323,16 @@ class TestGetCartesianPos:
             group_no=0, tool_no=0, pos_type=PositionType.BASE
         )
         assert isinstance(response, GetCartesianPosResponse)
-        assert response.cartesian_pos.pos == [1.0, 2.0, 3.0, 0.1, 0.2, 0.3]
-        assert response.cartesian_pos.aux == 1.5
-        assert response.tool_no == 0
+        assert response.position == [1.0, 2.0, 3.0, 0.1, 0.2, 0.3]
+        assert response.info.aux == 1.5
+        assert response.info.tool_no == 0
         assert response.status.code == 1
 
     def test_get_cartesian_pos_with_frame_aux_no(self, api):
         response = api.get_cartesian_pos(
             group_no=0, tool_no=1, pos_type=PositionType.USER, frame_aux_no=5
         )
-        assert response.tool_no == 0
+        assert response.info.tool_no == 0
         assert response.status.code == 1
 
     @pytest.mark.parametrize("pos_type", [PositionType.PULSE, PositionType.ANGLE, PositionType.BASE, PositionType.ROBOT, PositionType.USER, PositionType.TOOL])
@@ -358,7 +358,7 @@ class TestGetFeedbackPulse:
     def test_get_feedback_pulse_success(self, api):
         response = api.get_feedback_pulse(group_no=0)
         assert isinstance(response, GetFeedbackPulseResponse)
-        assert response.pulse_pos.pos == [1, 2, 3, 4, 5, 6]
+        assert response.position == [1, 2, 3, 4, 5, 6]
         assert response.status.code == 1
 
     def test_get_feedback_pulse_transport_error(self, api):
@@ -372,7 +372,7 @@ class TestGetFeedbackAxesPos:
     def test_get_feedback_axes_pos_success(self, api):
         response = api.get_feedback_axes_pos(group_no=0)
         assert isinstance(response, GetFeedbackAxesPosResponse)
-        assert response.axes_pos.pos == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        assert response.position == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
         assert response.status.code == 1
 
     def test_get_feedback_axes_pos_transport_error(self, api):
@@ -388,8 +388,8 @@ class TestGetFeedbackCartesianPos:
             group_no=0, tool_no=0, pos_type=PositionType.BASE
         )
         assert isinstance(response, GetFeedbackCartesianPosResponse)
-        assert response.cartesian_pos.pos == [1.0, 2.0, 3.0, 0.1, 0.2, 0.3]
-        assert response.tool_no == 0
+        assert response.position == [1.0, 2.0, 3.0, 0.1, 0.2, 0.3]
+        assert response.info.tool_no == 0
         assert response.status.code == 1
 
     @pytest.mark.parametrize("unit_type", [1, 2])
@@ -517,7 +517,7 @@ class TestGetCartesianPosStream:
         assert len(responses) == 3
         assert all(isinstance(r, GetCartesianPosStreamResponse) for r in responses)
         assert all(r.status == StatusCode(status, name) for r in responses)
-        assert all(r.cartesian_pos.pos == [1.0, 2.0, 3.0, 0.1, 0.2, 0.3] for r in responses)
+        assert all(r.position == [1.0, 2.0, 3.0, 0.1, 0.2, 0.3] for r in responses)
 
 
 class TestGetFeedbackPulseStream:
@@ -527,7 +527,7 @@ class TestGetFeedbackPulseStream:
         assert len(responses) == 3
         assert all(isinstance(r, GetFeedbackPulseStreamResponse) for r in responses)
         # Verify tool_no is present in Stream version
-        assert all(hasattr(r, "tool_no") for r in responses)
+        assert all(r.info.tool_no == 0 for r in responses)
 
 
 class TestGetFeedbackAxesPosStream:

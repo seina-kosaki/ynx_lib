@@ -94,7 +94,7 @@
 | `aux` | `float` | 補助情報（常に設定） |
 | `pos_config` | `PosConfig` | 位置設定（常に設定） |
 
-**補足**: Frame（内部構造 Point + Euler）は常に設定される。出力時にのみ[x, y, z, rx, ry, rz]の6要素リストに変換される。
+`PulsePos`、`AxesPos`、`CartesianPos`は位置入力用の既存型であり、今回の取得応答の`position`には使用しない。入力とSetの契約は変更しない。
 
 ### PosConfig
 
@@ -116,9 +116,24 @@
 - 定義済みの値は対応する独自Enumメンバーへ変換する。
 - `*_UNSPECIFIED(0)`は加工せずEnumメンバーとして返す。
 - Enumに無い未知の数値は、例外にせず素の`int`で返す。
-- Frame（pos）は常に[x, y, z, rx, ry, rz]のリスト形式で返す。
-- 軸配列（pos）は素のリスト形式で返す（S/L/U/R/B/T軸の解釈は行わない）。
+- Frameは`position`として[x, y, z, rx, ry, rz]のリスト形式で返す。
+- パルス・軸配列は`position`として受信順・受信要素数のまま返す（S/L/U/R/B/T軸の解釈は行わない）。
 - Torque（trq）は`list[float]`で返す。
+
+### 位置取得応答の付加情報
+
+`src.client.services.realtime_monitor`からimportする以下の型はfrozen dataclassで、名前付き属性で参照し、分割代入は提供しない。内部の`PosConfig`も既存のfrozen dataclass。レスポンス自体はNamedTupleであり、`position`のlistは変更可能。
+
+| 型 | 全属性 | 対象 |
+|---|---|---|
+| `MonitorCartesianInfo` | `aux: float`、`pos_config: PosConfig`、`tool_no: int` | 直交の単発・ストリーム各応答 |
+| `MonitorFeedbackPulseStreamInfo` | `tool_no: int` | フィードバックパルスストリーム各応答のみ |
+
+`aux`は直交位置の補助情報、`pos_config`は姿勢設定、`tool_no`は応答のツール番号。表にない付加情報は生成しない。
+
+直交の`position`は応答の`cartesian_pos.pos.point.x/y/z`、`orient.rx/ry/rz`、`info.aux`と`info.pos_config`は応答の`cartesian_pos`から変換する。`info.tool_no`はリクエスト値ではなく各protobuf応答の`tool_no`。フィードバックパルス単発には`tool_no`も`info`もない。パルス・軸角度は応答の`pulse_pos.pos`・`axes_pos.pos`をそれぞれ直接listにする。
+
+位置メッセージや入れ子が不在なら従来どおりprotobuf既定値を使用する。パルス・軸は空list、直交の不在部分は0.0、`aux`は0.0、`pos_config`は各enumがUNSPECIFIED、`ex1`と`ex2`がFalse。presenceのない`tool_no`は未設定と0を区別せず受信値を使う。部分的な不在も対応部分だけ既定値とし、未知の`PosConfig` enum値はintで保持する。成否による変換の差はない。
 
 ## RPC仕様
 
@@ -140,7 +155,7 @@
 |---|---|---|
 | `status` | `StatusCode` | メーカーのstatus |
 | `timestamp` | `int | None` | メーカー応答時刻 |
-| `pulse_pos` | `PulsePos` | パルス座標 |
+| `position` | `list[int]` | パルス座標 |
 
 ### GetAxesPos
 
@@ -160,7 +175,7 @@
 |---|---|---|
 | `status` | `StatusCode` | メーカーのstatus |
 | `timestamp` | `int | None` | メーカー応答時刻 |
-| `axes_pos` | `AxesPos` | 軸角度座標 |
+| `position` | `list[float]` | 軸角度座標 |
 
 ### GetCartesianPos
 
@@ -185,8 +200,8 @@
 |---|---|---|
 | `status` | `StatusCode` | メーカーのstatus |
 | `timestamp` | `int | None` | メーカー応答時刻 |
-| `cartesian_pos` | `CartesianPos` | 直交座標 |
-| `tool_no` | `int` | 応答のツール番号 |
+| `position` | `list[float]` | 直交座標 |
+| `info` | `MonitorCartesianInfo` | 付加情報 |
 
 ### GetFeedbackPulse
 
@@ -206,7 +221,7 @@
 |---|---|---|
 | `status` | `StatusCode` | メーカーのstatus |
 | `timestamp` | `int | None` | メーカー応答時刻 |
-| `pulse_pos` | `PulsePos` | フィードバック パルス座標 |
+| `position` | `list[int]` | フィードバック パルス座標 |
 
 ### GetFeedbackAxesPos
 
@@ -226,7 +241,7 @@
 |---|---|---|
 | `status` | `StatusCode` | メーカーのstatus |
 | `timestamp` | `int | None` | メーカー応答時刻 |
-| `axes_pos` | `AxesPos` | フィードバック 軸角度座標 |
+| `position` | `list[float]` | フィードバック 軸角度座標 |
 
 ### GetFeedbackCartesianPos
 
@@ -249,8 +264,8 @@
 |---|---|---|
 | `status` | `StatusCode` | メーカーのstatus |
 | `timestamp` | `int | None` | メーカー応答時刻 |
-| `cartesian_pos` | `CartesianPos` | フィードバック 直交座標 |
-| `tool_no` | `int` | 応答のツール番号 |
+| `position` | `list[float]` | フィードバック 直交座標 |
+| `info` | `MonitorCartesianInfo` | 付加情報 |
 
 ### GetFeedbackTorque
 
@@ -281,7 +296,7 @@
 stream = client.monitor.get_pulse_stream(group_no=0, rate=50.0)
 with stream:
     for response in stream:
-        print(response.pulse_pos)
+        print(response.position)
         if error_condition:
             stream.cancel()
 ```
@@ -348,7 +363,7 @@ with stream:
 | `rate` | `int \| float` | 必須 | 共通rate検証に従う |
 | `timeout` | `float | None` | 任意 | 省略時は無制限 |
 
-**補足**: GetFeedbackPulseResponse には tool_no がないが、Stream版では存在する。
+**出力**: `status, timestamp, position, info`。`position: list[int]`、`info: MonitorFeedbackPulseStreamInfo`。単発にはtool_noがないが、Stream版では応答から取得できる。
 
 ### GetFeedbackAxesPosStream
 
@@ -395,6 +410,7 @@ with stream:
 
 ## 互換性への影響（破壊的変更）
 
+- 位置取得応答の旧`pulse_pos.pos`、`axes_pos.pos`、`cartesian_pos.pos`は`position`へ、旧直交`cartesian_pos.aux`・`.pos_config`と応答直下`tool_no`は`info`内へ移る。フィードバックパルスStreamの応答直下`tool_no`も`info.tool_no`へ移る。応答の分割要素数・型が変わる場合があり、呼び出し側の属性アクセスと分割代入を更新する。
 - 旧`MonitorAPI`（`rcs_client.py`）を削除する。
 - 旧型（CartesianPos の s/l/u/r/b/t 軸属性を持つ実装）は削除し、新型に置き換える。
 - Cartesian系ストリーム2メソッドの`rate`は必須となり、`frame_aux_no`より前に移動する。トルクストリームの`rate`も必須となる。
@@ -409,8 +425,9 @@ with stream:
 - 全Streamでrateのint/float、bool、NaN・無限大、float32範囲外の有限値、精度変化、0以下、250と超過を検証する。
 - 直交座標の4 RPCそれぞれで、USER/TOOLの`frame_aux_no`省略は送信前に`YNXValidationError`となり、指定値は送信される。それ以外では省略可能で、指定した場合はその値を送信する。TOOLの対応可否はコントローラーの応答に委ねる。
 - 変更対象の3ストリームで`rate`省略を拒否し、指定値を送信することを確認する。
-- CartesianPos.pos は常に`list[float]`（6要素）で返す。Frame は常に設定される（未設定チェック不要）。
-- PulsePos.pos、AxesPos.pos は常に`list`で返す（S/L/U/R/B/T 軸の解釈を行わない）。
+- 対象12 RPCの単発応答・各yieldについて、[応答設計仕様](../low-level-response-interface-spec.md#realtimemonitor)の属性名、型、分割順、付加情報の型・属性とfrozen性を確認する。パルス・角度は空・6要素以外を含む受信配列をそのまま返す。
+- 全対象RPCで成功・失敗・未知status、timestamp存在・不在、位置メッセージ不在、通信失敗をモックで検証する。入力とストリーム制御は従来どおりとする。
+- 直交の4 RPCでpoint/orientの順序、部分・全体の欠損時の既定値、aux、既知・未知pos_config、応答由来tool_noを成功・失敗statusで検証する。フィードバックパルス単発にtool_noを追加せず、Streamは応答由来tool_noを保持することを確認する。
 - PosConfig の各enum（side、elbow、flip、r180、t180、s180）は`Enum | int`で未知値を素の int で返す。
 - Torque（trq）は`list[float]`で返す。
 - ストリームは反復可能で、`cancel()`による途中終了と `with` コンテキストマネージャーに対応する。

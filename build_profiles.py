@@ -98,6 +98,34 @@ ASYNC_DATA_LAYER_DIST_ROOT = Path("async_data_layer")
 
 
 BUILD_PROFILES: dict[str, BuildProfile] = {
+    "ynx-lib": BuildProfile(
+        lib_name="ynx_lib",
+        version="0.0.0",
+        source_root=Path("src"),
+        dist_root=Path("ynx_lib"),
+        package_name="ynx_lib",
+        module_specs=[
+            ModuleSpec(
+                module_name=".".join(path.with_suffix("").parts[1:]),
+                source_file=str(path.relative_to("src")),
+                compile_to_extension=False,
+            )
+            for directory in (Path("src/client"), Path("src/gen"))
+            for path in sorted(directory.rglob("*.py"))
+            if path.name != "__init__.py"
+        ],
+        package_dirs=[
+            Path("ynx_lib"),
+            Path("ynx_lib/client"),
+            Path("ynx_lib/client/services"),
+            Path("ynx_lib/client/types"),
+            Path("ynx_lib/gen"),
+        ],
+        install_requires=["grpcio", "protobuf", "PyYAML"],
+        wheel_dist_dir=Path("dist/ynx-lib"),
+        default_build_mode=BuildMode.PURE,
+        python_requires=">=3.10,<3.13",
+    ),
     "async-data-layer": BuildProfile(
         lib_name="async-data-layer",
         version="0.1.1",

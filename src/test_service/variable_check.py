@@ -16,19 +16,19 @@ TIMEOUT = 5
 # F5実行前に設備の値を設定する。全24 APIを実行し、位置を含む変数を書き換える。
 # 設備と周辺の安全を確認し、動作中には実行しない。応答に秘密値を含めないこと。
 # NO: int、各種別の変数番号、単位なし。int32範囲。
-NO = 1
+NO = 99
 # BYTE_VALUE: int、Byte Set値、uint32（0〜4294967295）、単位なし。
-BYTE_VALUE = 0
+BYTE_VALUE = 20
 # INTEGER_VALUE / DOUBLE_VALUE: int、各Set値、int32、単位なし。Doubleも整数。
 INTEGER_VALUE = 3000
-DOUBLE_VALUE = 0
-# REAL_VALUE: float、Real Set値。有限値はfloat32範囲、非有限値は契約上許可。
-REAL_VALUE = 0
+DOUBLE_VALUE = 10
+# REAL_VALUE: intまたはfloat（bool不可）、Real Set値。有限値はfloat32範囲、非有限値は契約上許可。
+REAL_VALUE = 10
 # STRING_VALUE: str、String Set値、UTF-8で48バイト以下。秘密値は使用しない。
-STRING_VALUE = "None"
+STRING_VALUE = "test"
 # ROBOT_POSITION_TYPE: PositionType、PULSE/BASE/ROBOT/USER/TOOL。
 # BASE_POSITION_TYPE: PositionType、PULSE/BASE。StationはPULSE固定で指定しない。
-ROBOT_POSITION_TYPE = PositionType.PULSE
+ROBOT_POSITION_TYPE = PositionType.BASE
 BASE_POSITION_TYPE = PositionType.PULSE
 # ROBOT_POSITION / BASE_POSITION: PulsePosまたはCartesianPos、各位置Set値。
 # STATION_POSITION: PulsePos、Station位置Set値。
@@ -37,7 +37,14 @@ BASE_POSITION_TYPE = PositionType.PULSE
 # PosConfigはside/elbow/flip/r180/t180/s180にboolを除くint32またはIntEnum、
 # ex1/ex2にbool。posの6要素とauxはfloat。
 # 詳細・値域は docs/contracts/ynx-variable-api.md と TargetControl契約を参照。
-ROBOT_POSITION = PulsePos(pos=[0, 0, 0, 0, 0, 0])
+# ROBOT_POSITION = PulsePos(pos=[0, 0, 0, 0, 0, 0])
+ROBOT_POSITION = CartesianPos(
+    pos=[0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    aux=0.0,
+    pos_config=PosConfig(
+        side=0, elbow=0, flip=0, r180=0, t180=0, s180=0, ex1=False, ex2=False
+    ),
+)
 BASE_POSITION = PulsePos(pos=[0, 0, 0, 0, 0, 0])
 STATION_POSITION = PulsePos(pos=[0, 0, 0, 0, 0, 0])
 # 利用時はROBOT_POSITION_TYPE/BASE_POSITION_TYPEをPositionType.BASEなど
@@ -59,7 +66,7 @@ BASE_CARTESIAN_POSITION = CartesianPos(
 )
 # TOOL_NO: int、Robot位置Setのツール番号、int32。FRAME_AUX_NO: intまたはNone、
 # Robot位置Setの補助座標番号、int32、USERで必須。単位なし。
-TOOL_NO = None
+TOOL_NO = 2
 FRAME_AUX_NO = None
 # RATE: intまたはfloat、Hz、有限・float32範囲かつ250以下。
 # COUNT: 正のint、各Streamで表示して終了する応答件数。timeoutは各Stream全体で5秒。
@@ -213,16 +220,16 @@ def main():
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
 
-        status, timestamp, position_type, position, tool_no, frame_aux_no = (
-            variables.get_robot_pos_variable(no=NO, timeout=TIMEOUT)
+        status, timestamp, position, info = variables.get_robot_pos_variable(
+            no=NO, timeout=TIMEOUT
         )
         logger.info("API: get_robot_pos_variable / 応答型: GetRobotPosVariableResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
-        logger.info("position_type: PositionType | None = %r", position_type)
-        logger.info("position: PulsePos | CartesianPositionData | None = %r", position)
-        logger.info("tool_no: int = %r", tool_no)
-        logger.info("frame_aux_no: int = %r", frame_aux_no)
+        logger.info("position: list[int] | list[float] | None = %r", position)
+        logger.info(
+            "info: RobotCartesianInfo | RobotPulseInfo | RobotUnselectedInfo = %r", info
+        )
 
         stream = variables.get_robot_pos_variable_stream(
             no=NO, rate=RATE, timeout=TIMEOUT
@@ -230,20 +237,17 @@ def main():
         try:
             iterator = iter(stream)
             for _ in range(COUNT):
-                status, timestamp, position_type, position, tool_no, frame_aux_no = (
-                    next(iterator)
-                )
+                status, timestamp, position, info = next(iterator)
                 logger.info(
                     "API: get_robot_pos_variable_stream / 応答型: GetRobotPosVariableStreamResponse"
                 )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
-                logger.info("position_type: PositionType | None = %r", position_type)
+                logger.info("position: list[int] | list[float] | None = %r", position)
                 logger.info(
-                    "position: PulsePos | CartesianPositionData | None = %r", position
+                    "info: RobotCartesianInfo | RobotPulseInfo | RobotUnselectedInfo = %r",
+                    info,
                 )
-                logger.info("tool_no: int = %r", tool_no)
-                logger.info("frame_aux_no: int = %r", frame_aux_no)
         finally:
             stream.cancel()
 
@@ -259,14 +263,16 @@ def main():
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
 
-        status, timestamp, position_type, position = variables.get_base_pos_variable(
+        status, timestamp, position, info = variables.get_base_pos_variable(
             no=NO, timeout=TIMEOUT
         )
         logger.info("API: get_base_pos_variable / 応答型: GetBasePosVariableResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
-        logger.info("position_type: PositionType | None = %r", position_type)
-        logger.info("position: PulsePos | CartesianPositionData | None = %r", position)
+        logger.info("position: list[int] | list[float] | None = %r", position)
+        logger.info(
+            "info: BaseCartesianInfo | BasePulseInfo | BaseUnselectedInfo = %r", info
+        )
 
         stream = variables.get_base_pos_variable_stream(
             no=NO, rate=RATE, timeout=TIMEOUT
@@ -274,15 +280,16 @@ def main():
         try:
             iterator = iter(stream)
             for _ in range(COUNT):
-                status, timestamp, position_type, position = next(iterator)
+                status, timestamp, position, info = next(iterator)
                 logger.info(
                     "API: get_base_pos_variable_stream / 応答型: GetBasePosVariableStreamResponse"
                 )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
-                logger.info("position_type: PositionType | None = %r", position_type)
+                logger.info("position: list[int] | list[float] | None = %r", position)
                 logger.info(
-                    "position: PulsePos | CartesianPositionData | None = %r", position
+                    "info: BaseCartesianInfo | BasePulseInfo | BaseUnselectedInfo = %r",
+                    info,
                 )
         finally:
             stream.cancel()
@@ -297,7 +304,7 @@ def main():
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
 
-        status, timestamp, position_type, position = variables.get_station_pos_variable(
+        status, timestamp, position, info = variables.get_station_pos_variable(
             no=NO, timeout=TIMEOUT
         )
         logger.info(
@@ -305,8 +312,8 @@ def main():
         )
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
-        logger.info("position_type: PositionType | None = %r", position_type)
-        logger.info("position: PulsePos | None = %r", position)
+        logger.info("position: list[int] | None = %r", position)
+        logger.info("info: StationPulseInfo | StationUnselectedInfo = %r", info)
 
         stream = variables.get_station_pos_variable_stream(
             no=NO, rate=RATE, timeout=TIMEOUT
@@ -314,14 +321,14 @@ def main():
         try:
             iterator = iter(stream)
             for _ in range(COUNT):
-                status, timestamp, position_type, position = next(iterator)
+                status, timestamp, position, info = next(iterator)
                 logger.info(
                     "API: get_station_pos_variable_stream / 応答型: GetStationPosVariableStreamResponse"
                 )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
-                logger.info("position_type: PositionType | None = %r", position_type)
-                logger.info("position: PulsePos | None = %r", position)
+                logger.info("position: list[int] | None = %r", position)
+                logger.info("info: StationPulseInfo | StationUnselectedInfo = %r", info)
         finally:
             stream.cancel()
 
@@ -345,8 +352,8 @@ def main():
             exc.grpc_status_code,
         )
         return 1
-    except YNXValidationError:
-        logger.error("入力が契約に適合しません。設定値を確認してください。")
+    except YNXValidationError as exc:
+        logger.error("入力が契約に適合しません。設定値を確認してください: %s", exc)
         return 1
     except StopIteration:
         logger.error("指定件数に達する前にストリームが終了しました。")

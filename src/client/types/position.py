@@ -185,7 +185,7 @@ class CartesianPos:
     """直交座標。Monitor応答および位置入力に使用する。
 
     Attributes:
-        pos (list[float]): [x, y, z, rx, ry, rz]の順の6要素。
+        pos (list[float]): [x, y, z, rx, ry, rz]の順の6要素。XYZはmm、RX/RY/RZは度。
 
         aux (float): 補助情報。
 

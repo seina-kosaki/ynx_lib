@@ -101,10 +101,98 @@
 - モックテストでRPC正常系、入力検証、status失敗、通信失敗、複数グループ送信、同期未対応を確認する。
 - 手動実機受入は安全な環境で、単一グループのStart→Set→Stopを確認する。
 
+## YNXClient増分移動Set簡易API
+
+この節は`YNXClient`から単一制御グループのStart・Set・Stopを呼び出す簡易APIを定める。サーボ操作は自動実行しない。低レベルの`client.increment`契約と複数グループSet機能は変更しない。
+
+`start_increment_move(group_no=None, task_no=None, timeout=None)`は、`group_no`に指定した0〜31のグループのビットをStartに渡す。省略時は`increment_move_set.group_no`を使う。`task_no`は省略時にコントローラーが決定し、指定時はその値を送る。成功応答の`task_no`をインスタンス内に保持し、`(status, timestamp, task_no)`を返す。失敗時は保持値を変更しない。
+
+`stop_increment_move(timeout=None)`は保持した`task_no`でStopし、成功時に保持値を`None`にして`(status, timestamp)`を返す。失敗時は保持値を変更しない。保持値がない場合は`YNXError`とする。
+
+Setの`task_no`は任意のキーワード引数とし、指定時はその値を使い、省略時は保持値を使う。どちらもない場合は`YNXError`とする。明示指定時はこのクライアントでStartしていなくても送信する。二重Startやグループ不一致などを状態によって禁止せず、コントローラーの応答を利用者が確認する。低レベルAPIや外部操作による状態変化は追跡しない。同じクライアントは逐次利用する。従来の`task_no`を先頭位置引数とするSet呼び出しとの互換性はない。
+
+| 公開メソッド | 位置型 | 位置データ |
+|---|---|---|
+| `set_increment_move_pulse` | `PULSE` | `list[int]`（protobuf `int32`の範囲） |
+| `set_increment_move_angle` | `ANGLE` | `list[float]` |
+| `set_increment_move_base` | `BASE` | float 6要素 `[x, y, z, rx, ry, rz]` |
+| `set_increment_move_robot` | `ROBOT` | float 6要素 `[x, y, z, rx, ry, rz]` |
+
+各メソッドは`position`（移動量）と任意の`task_no`を受け取る。`position_type`はメソッドごとに決まり、引数には公開しない。各呼び出しで1件の`IncrementMoveGroup`を作り、設定された`group_no`、`tool_no`、`operation_timeout`とともに低レベル`set_increment_move`へ渡す。`USER`はこの簡易APIの対象外。PULSE・ANGLEは低レベルの対応位置型に変換し、BASE・ROBOTは低レベルのCartesian位置型に変換する。
+
+公開シグネチャは次のとおり。`None`の設定上書き値はYAML設定を使い、`timeout=None`は`rpc_timeout_seconds`を使う。
+
+```python
+set_increment_move_pulse(
+    position: list[int], *, task_no: int | None = None,
+    group_no: int | None = None, tool_no: int | None = None,
+    operation_timeout: int | None = None, frame_aux_no: int | None = None,
+    timeout: float | None = None,
+)
+set_increment_move_angle(
+    position: list[float], *, task_no: int | None = None,
+    group_no: int | None = None, tool_no: int | None = None,
+    operation_timeout: int | None = None, frame_aux_no: int | None = None,
+    timeout: float | None = None,
+)
+set_increment_move_base(
+    position: list[float], *, task_no: int | None = None,
+    group_no: int | None = None, tool_no: int | None = None,
+    operation_timeout: int | None = None, use_redundant_axis: bool | None = None,
+    aux: float | None = None, pos_config: dict[str, str | bool] | None = None,
+    frame_aux_no: int | None = None, timeout: float | None = None,
+)
+set_increment_move_robot(
+    position: list[float], *, task_no: int | None = None,
+    group_no: int | None = None, tool_no: int | None = None,
+    operation_timeout: int | None = None, use_redundant_axis: bool | None = None,
+    aux: float | None = None, pos_config: dict[str, str | bool] | None = None,
+    frame_aux_no: int | None = None, timeout: float | None = None,
+)
+```
+
+追加するYAML設定は位置変数設定と独立した`increment_move_set`セクションとする。
+
+```yaml
+increment_move_set:
+  group_no: 0
+  tool_no: 0
+  operation_timeout: 1000
+  use_redundant_axis: false
+  aux: 0.0
+  pos_config:
+    side: FRONT
+    elbow: UPPER
+    flip: NO_FLIP
+    r180: LESS_THAN_180
+    t180: LESS_THAN_180
+    s180: LESS_THAN_180
+    ex1: false
+    ex2: false
+```
+
+設定は`YNXClient`初期化時に読み込み、メソッドのキーワード引数で呼び出し単位に上書きできる。公開する設定上書き名は`group_no`、`tool_no`、`operation_timeout`、`use_redundant_axis`、`aux`および`pos_config`とする。`pos_config`は辞書による部分上書きを受け付け、残りの項目にはYAML値を使う。`frame_aux_no`は通常指定せず、必要な呼び出しに限り引数で指定する（YAMLには設定しない）。`timeout`はgRPC通信timeoutの呼び出し時上書きであり、未指定なら既存の`rpc_timeout_seconds`を使う。
+
+`use_redundant_axis`と`aux`の挙動は既存のロボット位置変数APIに従う。冗長軸を使用しない場合はauxに`0.0`を送り、呼び出し時の`aux`指定は拒否する。冗長軸を使用する場合はYAMLまたは引数のfloat auxを使う。姿勢の既定値は上記の位置変数用`robot_pos_variable.pos_config`と同一とする。PULSEとANGLEには直交位置用の`aux`・`pos_config`を適用しない。`frame_aux_no`は要求に含められるoptional値であり、USERを公開しないことを理由に他の型へ追加必須条件を設けない。
+
+設定不足・不正は初期化時に既存機能を妨げず、該当Setメソッド呼び出し時に`YNXError`で通知する。呼び出し入力の不正は送信前に`YNXValidationError`で通知する。位置データの型・範囲は低レベル契約に従い、PULSE・ANGLEに追加の軸数制限を設けない。BASE・ROBOTは合意済みの6要素を受け付ける。`operation_timeout`は低レベルの`int32`値をそのまま渡し、単位は定めない。
+
+成功時は`(status, timestamp)`を返す。コントローラーの失敗statusと通信失敗は既存中レイヤと同様に`YNXError`で通知する。通信失敗時は書き込み結果または移動状態が不明な可能性を通知する。いずれの失敗も自動再試行しない。
+
+受け入れ条件:
+
+- 実機を使わないモックで4メソッドの位置型、要求データ、低レベルRPC引数と戻り値を確認する。
+- 設定既定値、呼び出し時上書き、`pos_config`部分上書き、入力型・範囲、設定不足・不正時に当該呼び出しだけが失敗することを確認する。
+- 成功、失敗status、通信失敗、通信timeout上書き、および再試行しないことを確認する。
+- Start成功時の番号保持、Setの明示指定と省略時の優先順位、Stop成功時の消去、失敗時の保持および番号なしの場合を確認する。
+- 既存YAMLと低レベルAPIの互換性を保ち、Start・Stop・サーボ操作を自動実行しないことを確認する。
+- 実機安全確認は利用者が手動で行う。実機なしのモックを自動テストに使用する。
+
 ## 参照資料
 
 - [リファレンスマニュアル](../../HW2481228_service_markdown/リファレンスマニュアル.md) §7.1–7.2、§10.3.8–10.3.9、§10.3.24–10.3.27、§10.3.30–10.3.31、§10.3.48–10.3.51、§10.3.53–10.3.59、§10.3.66
 - [Python API共通契約](./ynx-lib-api.md)
+- [YNXClient中レイヤ共通契約](./ynx-lib-api.md#今回のynxclient中レイヤ)
 - [パッケージ共通仕様](../ynx_lib-package-spec.md)の入力検証、共通型、timeoutおよび低レベルAPI規約
 - 生成protobufとgRPC stub: [`motion_api_pb2.py`](../../src/gen/motion_api_pb2.py)、[`motion_api_pb2_grpc.py`](../../src/gen/motion_api_pb2_grpc.py)
 - 既存位置型: [`position.py`](../../src/client/types/position.py)

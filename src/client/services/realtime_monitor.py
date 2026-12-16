@@ -15,7 +15,7 @@ from gen import position_types_pb2, monitor_api_pb2 as realtime_monitor_pb2, mon
 from ..exceptions import YNXTransportError, YNXValidationError
 from ._stream_cancellation import StreamCancellation
 from ._stream_validation import validate_rate
-from ..types.common import APIResponse, StatusCode
+from ..types.common import StatusCode
 from ..types.position import (
     AxesPos,
     CartesianPos,
@@ -46,7 +46,7 @@ class GetPulseResponse(NamedTuple):
 
     status: StatusCode
     timestamp: int | None
-    pulse_pos: PulsePos
+    position: list[int]
 
 
 class GetAxesPosResponse(NamedTuple):
@@ -62,7 +62,19 @@ class GetAxesPosResponse(NamedTuple):
 
     status: StatusCode
     timestamp: int | None
-    axes_pos: AxesPos
+    position: list[float]
+
+
+@dataclass(frozen=True)
+class MonitorCartesianInfo:
+    aux: float
+    pos_config: PosConfig
+    tool_no: int
+
+
+@dataclass(frozen=True)
+class MonitorFeedbackPulseStreamInfo:
+    tool_no: int
 
 
 class GetCartesianPosResponse(NamedTuple):
@@ -80,8 +92,8 @@ class GetCartesianPosResponse(NamedTuple):
 
     status: StatusCode
     timestamp: int | None
-    cartesian_pos: CartesianPos
-    tool_no: int
+    position: list[float]
+    info: MonitorCartesianInfo
 
 
 class GetFeedbackPulseResponse(NamedTuple):
@@ -97,7 +109,7 @@ class GetFeedbackPulseResponse(NamedTuple):
 
     status: StatusCode
     timestamp: int | None
-    pulse_pos: PulsePos
+    position: list[int]
 
 
 class GetFeedbackAxesPosResponse(NamedTuple):
@@ -113,7 +125,7 @@ class GetFeedbackAxesPosResponse(NamedTuple):
 
     status: StatusCode
     timestamp: int | None
-    axes_pos: AxesPos
+    position: list[float]
 
 
 class GetFeedbackCartesianPosResponse(NamedTuple):
@@ -131,8 +143,8 @@ class GetFeedbackCartesianPosResponse(NamedTuple):
 
     status: StatusCode
     timestamp: int | None
-    cartesian_pos: CartesianPos
-    tool_no: int
+    position: list[float]
+    info: MonitorCartesianInfo
 
 
 class GetFeedbackTorqueResponse(NamedTuple):
@@ -167,7 +179,7 @@ class GetPulseStreamResponse(NamedTuple):
 
     status: StatusCode
     timestamp: int | None
-    pulse_pos: PulsePos
+    position: list[int]
 
 
 class GetAxesPosStreamResponse(NamedTuple):
@@ -183,7 +195,7 @@ class GetAxesPosStreamResponse(NamedTuple):
 
     status: StatusCode
     timestamp: int | None
-    axes_pos: AxesPos
+    position: list[float]
 
 
 class GetCartesianPosStreamResponse(NamedTuple):
@@ -201,8 +213,8 @@ class GetCartesianPosStreamResponse(NamedTuple):
 
     status: StatusCode
     timestamp: int | None
-    cartesian_pos: CartesianPos
-    tool_no: int
+    position: list[float]
+    info: MonitorCartesianInfo
 
 
 class GetFeedbackPulseStreamResponse(NamedTuple):
@@ -220,8 +232,8 @@ class GetFeedbackPulseStreamResponse(NamedTuple):
 
     status: StatusCode
     timestamp: int | None
-    pulse_pos: PulsePos
-    tool_no: int
+    position: list[int]
+    info: MonitorFeedbackPulseStreamInfo
 
 
 class GetFeedbackAxesPosStreamResponse(NamedTuple):
@@ -237,7 +249,7 @@ class GetFeedbackAxesPosStreamResponse(NamedTuple):
 
     status: StatusCode
     timestamp: int | None
-    axes_pos: AxesPos
+    position: list[float]
 
 
 class GetFeedbackCartesianPosStreamResponse(NamedTuple):
@@ -255,8 +267,8 @@ class GetFeedbackCartesianPosStreamResponse(NamedTuple):
 
     status: StatusCode
     timestamp: int | None
-    cartesian_pos: CartesianPos
-    tool_no: int
+    position: list[float]
+    info: MonitorCartesianInfo
 
 
 class GetFeedbackTorqueStreamResponse(NamedTuple):
@@ -389,12 +401,17 @@ def _to_pos_config(pb_pos_config: Any) -> PosConfig:
     )
 
 
-def _to_cartesian_pos(pb_cartesian_pos: Any) -> CartesianPos:
-    """protobuf CartesianPos を公開型に変換。"""
-    return CartesianPos(
-        pos=_flatten_frame(pb_cartesian_pos.pos),
-        aux=pb_cartesian_pos.aux,
-        pos_config=_to_pos_config(pb_cartesian_pos.pos_config),
+def _to_cartesian_response(
+    pb_cartesian_pos: Any, tool_no: int
+) -> tuple[list[float], MonitorCartesianInfo]:
+    """protobuf直交位置をpositionと付加情報へ変換する。"""
+    return (
+        _flatten_frame(pb_cartesian_pos.pos),
+        MonitorCartesianInfo(
+            aux=pb_cartesian_pos.aux,
+            pos_config=_to_pos_config(pb_cartesian_pos.pos_config),
+            tool_no=tool_no,
+        ),
     )
 
 
@@ -510,7 +527,7 @@ class RealtimeMonitorAPI:
         request = realtime_monitor_pb2.GetPulseRequest(group_no=group_no)
         response = _call_rpc("GetPulse", self._stub.GetPulse, request, timeout)
         return GetPulseResponse(
-            pulse_pos=PulsePos(pos=list(response.pulse_pos.pos)),
+            position=list(response.pulse_pos.pos),
             status=_status(response),
             timestamp=_timestamp(response),
         )
@@ -538,7 +555,7 @@ class RealtimeMonitorAPI:
         request = realtime_monitor_pb2.GetAxesPosRequest(group_no=group_no)
         response = _call_rpc("GetAxesPos", self._stub.GetAxesPos, request, timeout)
         return GetAxesPosResponse(
-            axes_pos=AxesPos(pos=list(response.axes_pos.pos)),
+            position=list(response.axes_pos.pos),
             status=_status(response),
             timestamp=_timestamp(response),
         )
@@ -586,9 +603,12 @@ class RealtimeMonitorAPI:
         response = _call_rpc(
             "GetCartesianPos", self._stub.GetCartesianPos, request, timeout
         )
+        position, info = _to_cartesian_response(
+            response.cartesian_pos, response.tool_no
+        )
         return GetCartesianPosResponse(
-            cartesian_pos=_to_cartesian_pos(response.cartesian_pos),
-            tool_no=response.tool_no,
+            position=position,
+            info=info,
             status=_status(response),
             timestamp=_timestamp(response),
         )
@@ -618,7 +638,7 @@ class RealtimeMonitorAPI:
             "GetFeedbackPulse", self._stub.GetFeedbackPulse, request, timeout
         )
         return GetFeedbackPulseResponse(
-            pulse_pos=PulsePos(pos=list(response.pulse_pos.pos)),
+            position=list(response.pulse_pos.pos),
             status=_status(response),
             timestamp=_timestamp(response),
         )
@@ -648,7 +668,7 @@ class RealtimeMonitorAPI:
             "GetFeedbackAxesPos", self._stub.GetFeedbackAxesPos, request, timeout
         )
         return GetFeedbackAxesPosResponse(
-            axes_pos=AxesPos(pos=list(response.axes_pos.pos)),
+            position=list(response.axes_pos.pos),
             status=_status(response),
             timestamp=_timestamp(response),
         )
@@ -699,9 +719,12 @@ class RealtimeMonitorAPI:
             request,
             timeout,
         )
+        position, info = _to_cartesian_response(
+            response.cartesian_pos, response.tool_no
+        )
         return GetFeedbackCartesianPosResponse(
-            cartesian_pos=_to_cartesian_pos(response.cartesian_pos),
-            tool_no=response.tool_no,
+            position=position,
+            info=info,
             status=_status(response),
             timestamp=_timestamp(response),
         )
@@ -776,7 +799,7 @@ class RealtimeMonitorAPI:
 
         def factory(pb_response):
             return GetPulseStreamResponse(
-                pulse_pos=PulsePos(pos=list(pb_response.pulse_pos.pos)),
+                position=list(pb_response.pulse_pos.pos),
                 status=_status(pb_response),
                 timestamp=_timestamp(pb_response),
             )
@@ -814,7 +837,7 @@ class RealtimeMonitorAPI:
 
         def factory(pb_response):
             return GetAxesPosStreamResponse(
-                axes_pos=AxesPos(pos=list(pb_response.axes_pos.pos)),
+                position=list(pb_response.axes_pos.pos),
                 status=_status(pb_response),
                 timestamp=_timestamp(pb_response),
             )
@@ -869,9 +892,12 @@ class RealtimeMonitorAPI:
             request.frame_aux_no = frame_aux_no
 
         def factory(pb_response):
+            position, info = _to_cartesian_response(
+                pb_response.cartesian_pos, pb_response.tool_no
+            )
             return GetCartesianPosStreamResponse(
-                cartesian_pos=_to_cartesian_pos(pb_response.cartesian_pos),
-                tool_no=pb_response.tool_no,
+                position=position,
+                info=info,
                 status=_status(pb_response),
                 timestamp=_timestamp(pb_response),
             )
@@ -911,8 +937,8 @@ class RealtimeMonitorAPI:
 
         def factory(pb_response):
             return GetFeedbackPulseStreamResponse(
-                pulse_pos=PulsePos(pos=list(pb_response.pulse_pos.pos)),
-                tool_no=pb_response.tool_no,
+                position=list(pb_response.pulse_pos.pos),
+                info=MonitorFeedbackPulseStreamInfo(tool_no=pb_response.tool_no),
                 status=_status(pb_response),
                 timestamp=_timestamp(pb_response),
             )
@@ -950,7 +976,7 @@ class RealtimeMonitorAPI:
 
         def factory(pb_response):
             return GetFeedbackAxesPosStreamResponse(
-                axes_pos=AxesPos(pos=list(pb_response.axes_pos.pos)),
+                position=list(pb_response.axes_pos.pos),
                 status=_status(pb_response),
                 timestamp=_timestamp(pb_response),
             )
@@ -1005,9 +1031,12 @@ class RealtimeMonitorAPI:
             request.frame_aux_no = frame_aux_no
 
         def factory(pb_response):
+            position, info = _to_cartesian_response(
+                pb_response.cartesian_pos, pb_response.tool_no
+            )
             return GetFeedbackCartesianPosStreamResponse(
-                cartesian_pos=_to_cartesian_pos(pb_response.cartesian_pos),
-                tool_no=pb_response.tool_no,
+                position=position,
+                info=info,
                 status=_status(pb_response),
                 timestamp=_timestamp(pb_response),
             )

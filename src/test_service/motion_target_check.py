@@ -18,8 +18,8 @@ TIMEOUT = 5
 
 # 実機に対応する番号と消去対象ビットを個別に設定する。
 # CLEAR_GROUP_BITは対象グループのキューだけを消去する値を設備仕様で確認する。
-GROUP_NO = None
-TOOL_NO = None
+GROUP_NO = 0
+TOOL_NO = 2
 CLEAR_GROUP_BIT = None
 # 共通直線速度（mm/秒）は正の有限floatを設定する。
 SPEED_MM_PER_SEC = None
@@ -39,9 +39,14 @@ def _settings():
     if type(TOOL_NO) is not int or not -(2**31) <= TOOL_NO < 2**31:
         raise ValueError("TOOL_NOはint32で設定してください。")
     if type(CLEAR_GROUP_BIT) is not int or not 0 < CLEAR_GROUP_BIT < 2**32:
-        raise ValueError("CLEAR_GROUP_BITは対象グループの0以外のuint32で設定してください。")
-    if (type(SPEED_MM_PER_SEC) is not float or not math.isfinite(SPEED_MM_PER_SEC)
-            or SPEED_MM_PER_SEC <= 0):
+        raise ValueError(
+            "CLEAR_GROUP_BITは対象グループの0以外のuint32で設定してください。"
+        )
+    if (
+        type(SPEED_MM_PER_SEC) is not float
+        or not math.isfinite(SPEED_MM_PER_SEC)
+        or SPEED_MM_PER_SEC <= 0
+    ):
         raise ValueError("SPEED_MM_PER_SECは正の有限floatで設定してください。")
     if not isinstance(TARGETS, (list, tuple)) or len(TARGETS) != 3:
         raise ValueError("TARGETSに3点のCartesianPosを設定してください。")
@@ -68,17 +73,22 @@ def _guard(client):
         logger.error("remoteが整数1ではありません: %r", remote)
         raise _OperationFailed()
     status, _, errors, alarms = client.alarms.get_alarm_error(timeout=TIMEOUT)
-    logger.info("get_alarm_error: status=%r errors=%r alarms=%r", status, errors, alarms)
+    logger.info(
+        "get_alarm_error: status=%r errors=%r alarms=%r", status, errors, alarms
+    )
     _require(status, "get_alarm_error")
-    if (not isinstance(errors, list) or not isinstance(alarms, list)
-            or errors or alarms):
+    if not isinstance(errors, list) or not isinstance(alarms, list) or errors or alarms:
         logger.error("errorsまたはalarmsが空ではないか不明です。")
         raise _OperationFailed()
     status, _, values = client.io.get_io_status([80053], timeout=TIMEOUT)
     logger.info("get_io_status: status=%r values=%r", status, values)
     _require(status, "get_io_status")
-    if (not isinstance(values, list) or len(values) != 1
-            or type(values[0]) is not int or values[0] != 1):
+    if (
+        not isinstance(values, list)
+        or len(values) != 1
+        or type(values[0]) is not int
+        or values[0] != 1
+    ):
         logger.error("IO 80053が整数値1の1件ではありません。")
         raise _OperationFailed()
 
@@ -87,15 +97,24 @@ def _cleanup(client, phase):
     operations = {
         "registration": [
             ("サーボOFF", lambda: client.servo.power_off_servos(timeout=TIMEOUT)),
-            ("キュー消去", lambda: client.target.clear_target(CLEAR_GROUP_BIT, timeout=TIMEOUT)),
+            (
+                "キュー消去",
+                lambda: client.target.clear_target(CLEAR_GROUP_BIT, timeout=TIMEOUT),
+            ),
         ],
         "motion": [
             ("動作中止", lambda: client.motion.abort_motion(timeout=TIMEOUT)),
-            ("キュー消去", lambda: client.target.clear_target(CLEAR_GROUP_BIT, timeout=TIMEOUT)),
+            (
+                "キュー消去",
+                lambda: client.target.clear_target(CLEAR_GROUP_BIT, timeout=TIMEOUT),
+            ),
         ],
         "complete": [
             ("動作停止", lambda: client.motion.stop_motion(timeout=TIMEOUT)),
-            ("キュー消去", lambda: client.target.clear_target(CLEAR_GROUP_BIT, timeout=TIMEOUT)),
+            (
+                "キュー消去",
+                lambda: client.target.clear_target(CLEAR_GROUP_BIT, timeout=TIMEOUT),
+            ),
             ("サーボOFF", lambda: client.servo.power_off_servos(timeout=TIMEOUT)),
         ],
     }
@@ -124,14 +143,30 @@ def _run(client):
         speed = LinearSpeedAttr(v=SPEED_MM_PER_SEC)
         for index, target in enumerate(TARGETS, 1):
             status, timestamp, target_id = client.target.send_linear_motion_target(
-                GROUP_NO, target, speed, position_type=PositionType.BASE,
-                tool_no=TOOL_NO, relative=False, timeout=TIMEOUT,
+                GROUP_NO,
+                target,
+                speed,
+                position_type=PositionType.BASE,
+                tool_no=TOOL_NO,
+                relative=False,
+                timeout=TIMEOUT,
             )
-            logger.info("%s点目の登録: status=%r timestamp=%r target_id=%r",
-                        index, status, timestamp, target_id)
+            logger.info(
+                "%s点目の登録: status=%r timestamp=%r target_id=%r",
+                index,
+                status,
+                timestamp,
+                target_id,
+            )
             _require(status, f"{index}点目の登録")
-            if type(target_id) is not int or not -(2**31) <= target_id < 2**31 or target_id == 0:
-                logger.error("%s点目のtarget_idが不明または不正です: %r", index, target_id)
+            if (
+                type(target_id) is not int
+                or not -(2**31) <= target_id < 2**31
+                or target_id == 0
+            ):
+                logger.error(
+                    "%s点目のtarget_idが不明または不正です: %r", index, target_id
+                )
                 raise _OperationFailed()
             if target_id in target_ids:
                 logger.error("%s点目のtarget_idが重複しています: %r", index, target_id)
@@ -149,10 +184,19 @@ def _run(client):
         _require(status, "動作開始")
         for index, target_id in enumerate(target_ids, 1):
             status, timestamp, received = client.target.receive_target(
-                GROUP_NO, target_id, operation_timeout=1000, timeout=TIMEOUT,
+                GROUP_NO,
+                target_id,
+                operation_timeout=1000,
+                timeout=TIMEOUT,
             )
-            logger.info("%s点目: target_id=%r status=%r timestamp=%r 実行状態=%r",
-                        index, target_id, status, timestamp, received)
+            logger.info(
+                "%s点目: target_id=%r status=%r timestamp=%r 実行状態=%r",
+                index,
+                target_id,
+                status,
+                timestamp,
+                received,
+            )
             _require(status, f"{index}点目の状態取得")
             if type(received.code) is not int or received.code != 1:
                 logger.error("%s点目の実行完了を確認できません。", index)
@@ -169,7 +213,9 @@ def _run(client):
         cleanup_success = _cleanup(client, phase)
 
     if not success or not cleanup_success:
-        logger.warning("操作後の設備・キューの状態は不明です。設備の状態を確認してください。")
+        logger.warning(
+            "操作後の設備・キューの状態は不明です。設備の状態を確認してください。"
+        )
         return 1
     return 0
 

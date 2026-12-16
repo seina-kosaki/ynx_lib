@@ -165,6 +165,24 @@ def test_guard_failures(device, method, field, value):
     client.close.assert_called_once_with()
 
 
+@pytest.mark.parametrize(("status", "values"), [
+    (OK, [0]), (BAD, [1]), (OK, []), (OK, [True]),
+])
+def test_io_guard_error_reports_actual_and_expected(device, caplog, status, values):
+    client, _ = device
+    client.io.get_io_status.return_value = GetIOStatusResponse(status, None, values)
+
+    assert script.main() != 0
+    errors = [record.getMessage() for record in caplog.records
+              if record.levelno == logging.ERROR]
+    assert errors == [
+        f"get_io_statusの条件不一致: status={status!r} values={values!r}"
+        "（期待: status.code=整数1、IO 80053のvalues=[整数1]）。"
+    ]
+    client.servo.power_on_servos.assert_not_called()
+    client.increment.start_increment_move.assert_not_called()
+
+
 @pytest.mark.parametrize("method", ["mode.get_mode", "alarms.get_alarm_error", "io.get_io_status"])
 @pytest.mark.parametrize("failure", [transport(), KeyboardInterrupt()])
 def test_guard_exceptions(device, method, failure, caplog):

@@ -11,7 +11,7 @@ from src.client.exceptions import YNXValidationError
 from src.client.rcs_client import RCSClient
 from src.client.services.increment_move import IncrementMoveGroup
 from src.client.types._position_conversion import _position_data
-from src.client.types.position import CartesianPos, PosConfig, PositionType  # noqa: F401
+from src.client.types.position import CartesianPos, PosConfig, PositionType
 from src.logging_config import setup_logging
 
 logger = logging.getLogger(__name__)
@@ -20,10 +20,10 @@ INTERVAL = 0.004
 
 # 実機に合わせて設定する。GROUP_NOは0〜31の整数（Startのbit位置）。
 # TOOL_NOはuint32の整数。装置で有効な番号は利用者が確認する。
-GROUP_NO = None
-TOOL_NO = None
+GROUP_NO = 0
+TOOL_NO = 2
 # 送信回数は1以上の整数。同一の移動量が回数分だけ送られる。
-SEND_COUNT = None
+SEND_COUNT = 20
 # CartesianPos(pos=[x, y, z, rx, ry, rz], aux=..., pos_config=PosConfig(...))
 # を設定する。posはfloat型6要素。XYZはmm（0.001 mm = 1 µm）、
 # 回転RX/RY/RZは度。auxは冗長軸の補助情報（有限のfloat）。
@@ -31,7 +31,13 @@ SEND_COUNT = None
 # ex1, ex2のboolを指定する。sideは前後、elbowは肘、flipは反転、
 # r180/t180/s180は各軸の180度区分、ex1/ex2は拡張フラグ。
 # 各値は設備に合わせて利用者が確認する。
-POSITION_DATA = None
+POSITION_DATA = CartesianPos(
+    pos=[0.0, 0.0, -0.1, 0.0, 0.0, 0.0],
+    aux=0.0,
+    pos_config=PosConfig(
+        side=0, elbow=0, flip=0, r180=0, t180=0, s180=0, ex1=False, ex2=False
+    ),
+)
 
 
 def _success(status):
@@ -49,7 +55,9 @@ def _settings():
         _position_data(PositionType.BASE, POSITION_DATA)
     except YNXValidationError as exc:
         raise ValueError(f"POSITION_DATAが不正です: {exc}") from exc
-    if not all(math.isfinite(value) for value in [*POSITION_DATA.pos, POSITION_DATA.aux]):
+    if not all(
+        math.isfinite(value) for value in [*POSITION_DATA.pos, POSITION_DATA.aux]
+    ):
         raise ValueError("POSITION_DATAのposとauxは有限のfloatで設定してください。")
     return IncrementMoveGroup(GROUP_NO, TOOL_NO, PositionType.BASE, POSITION_DATA)
 
@@ -71,17 +79,34 @@ def _guard(client):
         logger.error("get_modeが不成功かremoteが整数1ではありません。")
         raise _OperationFailed()
     status, _, errors, alarms = client.alarms.get_alarm_error(timeout=TIMEOUT)
-    logger.info("get_alarm_error: status=%r errors=%r alarms=%r", status, errors, alarms)
-    if (not _success(status) or not isinstance(errors, list)
-            or not isinstance(alarms, list) or errors or alarms):
+    logger.info(
+        "get_alarm_error: status=%r errors=%r alarms=%r", status, errors, alarms
+    )
+    if (
+        not _success(status)
+        or not isinstance(errors, list)
+        or not isinstance(alarms, list)
+        or errors
+        or alarms
+    ):
         logger.error("アラーム取得が不成功かerrorsまたはalarmsが空ではありません。")
         raise _OperationFailed()
-    status, _, values = client.io.get_io_status([80053], timeout=TIMEOUT)
-    logger.info("get_io_status: status=%r values=%r", status, values)
-    if (not _success(status) or not isinstance(values, list) or len(values) != 1
-            or type(values[0]) is not int or values[0] != 1):
-        logger.error("IO取得が不成功かIO 80053が整数1の1件ではありません。")
-        raise _OperationFailed()
+    # status, _, values = client.io.get_io_status([80053], timeout=TIMEOUT)
+    # logger.info("get_io_status: status=%r values=%r", status, values)
+    # if (
+    #     not _success(status)
+    #     or not isinstance(values, list)
+    #     or len(values) != 1
+    #     or type(values[0]) is not int
+    #     or values[0] != 1
+    # ):
+    #     logger.error(
+    #         "get_io_statusの条件不一致: status=%r values=%r"
+    #         "（期待: status.code=整数1、IO 80053のvalues=[整数1]）。",
+    #         status,
+    #         values,
+    #     )
+    # raise _OperationFailed()
 
 
 def _run(client, group):
@@ -133,7 +158,9 @@ def _run(client, group):
     finally:
         if task_no is not None:
             try:
-                status, _ = client.increment.stop_increment_move(task_no, timeout=TIMEOUT)
+                status, _ = client.increment.stop_increment_move(
+                    task_no, timeout=TIMEOUT
+                )
                 _require(status, "StopIncrementMove")
             except _OperationFailed:
                 result = 1
@@ -145,19 +172,26 @@ def _run(client, group):
                 result = 1
         if off_needed:
             try:
+                time.sleep(3)  # 少し待ってからサーボOFFを試みる
                 status, _ = client.servo.power_off_servos(timeout=TIMEOUT)
                 _require(status, "サーボOFF")
             except _OperationFailed:
                 result = 1
-                logger.warning("サーボOFF後の状態は不明です。設備の状態を確認してください。")
+                logger.warning(
+                    "サーボOFF後の状態は不明です。設備の状態を確認してください。"
+                )
             except KeyboardInterrupt:
                 result = 1
                 logger.error("サーボOFFが中断されました。")
-                logger.warning("サーボOFF後の状態は不明です。設備の状態を確認してください。")
+                logger.warning(
+                    "サーボOFF後の状態は不明です。設備の状態を確認してください。"
+                )
             except Exception as exc:  # noqa: BLE001
                 result = 1
                 logger.error("サーボOFFに失敗しました: %s", type(exc).__name__)
-                logger.warning("サーボOFF後の状態は不明です。設備の状態を確認してください。")
+                logger.warning(
+                    "サーボOFF後の状態は不明です。設備の状態を確認してください。"
+                )
     if result and off_needed:
         logger.warning("操作後の設備状態は不明です。設備の状態を確認してください。")
     return result

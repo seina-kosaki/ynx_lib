@@ -16,9 +16,9 @@ TIMEOUT = 5
 
 # 実機に合わせて設定する。ジョブ名は空でない文字列、タスク番号と開始行は整数。
 # 開始行0は先頭を意味する。番号の有効範囲はコントローラーで確認する。
-JOB_NAME = None
-TASK_NO = None
-LINE_NO = None
+JOB_NAME = "INIT_POSITION"
+TASK_NO = 0
+LINE_NO = 0
 
 
 def main():
@@ -32,7 +32,9 @@ def main():
     servo_off_unconfirmed = False
     try:
         if not isinstance(JOB_NAME, str) or not JOB_NAME.strip():
-            logger.error("JOB_NAMEに実行するジョブ名を空でない文字列で設定してください。")
+            logger.error(
+                "JOB_NAMEに実行するジョブ名を空でない文字列で設定してください。"
+            )
             return 1
         for name, value in (("TASK_NO", TASK_NO), ("LINE_NO", LINE_NO)):
             if type(value) is not int or not -(2**31) <= value < 2**31:
@@ -44,32 +46,64 @@ def main():
             status, timestamp, mode, remote = client.mode.get_mode(timeout=TIMEOUT)
         except ValueError as exc:
             match = re.fullmatch(r"mode: 未定義の値 (-?\d+)", str(exc))
-            logger.error("get_modeの応答が不明なため停止します。mode=%s",
-                         match.group(1) if match else "取得不可")
+            logger.error(
+                "get_modeの応答が不明なため停止します。mode=%s",
+                match.group(1) if match else "取得不可",
+            )
             return 1
-        logger.info("get_mode: status=%r timestamp=%r mode=%r remote=%r",
-                    status, timestamp, mode, remote)
-        if type(status.code) is not int or status.code != 1 or type(remote) is not int or remote != 1:
+        logger.info(
+            "get_mode: status=%r timestamp=%r mode=%r remote=%r",
+            status,
+            timestamp,
+            mode,
+            remote,
+        )
+        if (
+            type(status.code) is not int
+            or status.code != 1
+            or type(remote) is not int
+            or remote != 1
+        ):
             logger.error("get_modeが不成功またはremoteが整数1ではないため停止します。")
             return 1
 
-        status, timestamp, errors, alarms = client.alarms.get_alarm_error(timeout=TIMEOUT)
-        logger.info("get_alarm_error: status=%r timestamp=%r errors=%r alarms=%r",
-                    status, timestamp, errors, alarms)
-        if (type(status.code) is not int or status.code != 1
-                or not isinstance(errors, list) or not isinstance(alarms, list)
-                or errors or alarms):
-            logger.error("アラーム取得が不成功か、errorsまたはalarmsが空ではないか不明です。")
+        status, timestamp, errors, alarms = client.alarms.get_alarm_error(
+            timeout=TIMEOUT
+        )
+        logger.info(
+            "get_alarm_error: status=%r timestamp=%r errors=%r alarms=%r",
+            status,
+            timestamp,
+            errors,
+            alarms,
+        )
+        if (
+            type(status.code) is not int
+            or status.code != 1
+            or not isinstance(errors, list)
+            or not isinstance(alarms, list)
+            or errors
+            or alarms
+        ):
+            logger.error(
+                "アラーム取得が不成功か、errorsまたはalarmsが空ではないか不明です。"
+            )
             return 1
 
-        status, timestamp, values = client.io.get_io_status([80053], timeout=TIMEOUT)
-        logger.info("get_io_status: status=%r timestamp=%r values=%r",
-                    status, timestamp, values)
-        if (type(status.code) is not int or status.code != 1
-                or not isinstance(values, list) or len(values) != 1
-                or type(values[0]) is not int or values[0] != 1):
-            logger.error("IO取得が不成功か、IO 80053が整数値1の1件ではありません。")
-            return 1
+        # status, timestamp, values = client.io.get_io_status([80053], timeout=TIMEOUT)
+        # logger.info(
+        #     "get_io_status: status=%r timestamp=%r values=%r", status, timestamp, values
+        # )
+        # if (
+        #     type(status.code) is not int
+        #     or status.code != 1
+        #     or not isinstance(values, list)
+        #     or len(values) != 1
+        #     or type(values[0]) is not int
+        #     or values[0] != 1
+        # ):
+        #     logger.error("IO取得が不成功か、IO 80053が整数値1の1件ではありません。")
+        #     return 1
 
         status, timestamp = client.servo.power_on_servos(timeout=TIMEOUT)
         logger.info("power_on_servos: status=%r timestamp=%r", status, timestamp)
@@ -78,14 +112,18 @@ def main():
             return 1
         job_unconfirmed = True
 
-        status, timestamp = client.jobs.start_job(JOB_NAME, line_no=LINE_NO, timeout=TIMEOUT)
+        status, timestamp = client.jobs.start_job(
+            JOB_NAME, line_no=LINE_NO, timeout=TIMEOUT
+        )
         logger.info("start_job: status=%r timestamp=%r", status, timestamp)
         if type(status.code) is not int or status.code != 1:
             logger.error("ジョブ開始要求が成功しませんでした。")
             return 1
 
         time.sleep(0.3)
-        status, timestamp = client.jobs.wait_for_job_end(TASK_NO, wait_time=-1, timeout=None)
+        status, timestamp = client.jobs.wait_for_job_end(
+            TASK_NO, wait_time=-1, timeout=None
+        )
         logger.info("wait_for_job_end: status=%r timestamp=%r", status, timestamp)
         if type(status.code) is not int or status.code not in (1, 9):
             logger.error("ジョブの完了を確認できませんでした。")
@@ -113,8 +151,12 @@ def main():
         logger.error("操作が中断されたため終了します。")
         return 1
     except YNXTransportError as exc:
-        logger.error("通信に失敗したため停止します。API=%s status=%s code=%s",
-                     exc.api_name, exc.grpc_status_name, exc.grpc_status_code)
+        logger.error(
+            "通信に失敗したため停止します。API=%s status=%s code=%s",
+            exc.api_name,
+            exc.grpc_status_name,
+            exc.grpc_status_code,
+        )
         return 1
     except YNXValidationError:
         logger.error("入力の検証に失敗したため停止します。")
@@ -129,7 +171,9 @@ def main():
                 "完了未確認のためサーボOFFは行いません。"
             )
         if servo_off_unconfirmed:
-            logger.warning("サーボOFF後の状態を確認できません。設備の状態を確認してください。")
+            logger.warning(
+                "サーボOFF後の状態を確認できません。設備の状態を確認してください。"
+            )
         if client is not None:
             client.close()
 

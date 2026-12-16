@@ -18,9 +18,13 @@ import pytest
 from src.client.exceptions import YNXTransportError, YNXValidationError
 from src.client.services.io import IOWrite, IOServiceAPI
 from src.client.services.mode_get import ModeGetAPI, ModeType, SecurityModeType
-from src.client.services.realtime_monitor import RealtimeMonitorAPI
+from src.client.services.realtime_monitor import (
+    RealtimeMonitorAPI, MonitorCartesianInfo, MonitorFeedbackPulseStreamInfo,
+)
 from src.client.services.system_info import SystemInfoAPI
-from src.client.services.variable import VariableAPI
+from src.client.services.variable import (
+    VariableAPI, RobotPulseInfo, BasePulseInfo, StationPulseInfo,
+)
 from src.client.types.common import StatusCode
 from src.client.types.position import AxesPos, CartesianPos, PosConfig, PositionType, PulsePos, TorqueUnit
 
@@ -48,7 +52,7 @@ CASES = (
 STREAM_CASES = [(service, api) for service, api in CASES if api.endswith("_stream")]
 SETTINGS = {
     "ADDRESSES": [10, 10010], "WRITES": [IOWrite(10010, 8)],
-    "RATE": 25, "COUNT": 2, "GROUP_NO": 7, "TOOL_NO": 8,
+    "RATE": 25, "COUNT": 2, "TIMEOUT": 5, "GROUP_NO": 7, "TOOL_NO": 8,
     "POS_TYPE": PositionType.USER, "FRAME_AUX_NO": 9,
     "UNIT_TYPE": TorqueUnit.KGF_CM, "NO": 11,
     "BYTE_VALUE": 12, "INTEGER_VALUE": -2, "DOUBLE_VALUE": 42,
@@ -138,18 +142,14 @@ def response_fields(service, api):
         specific = ["mode", "remote"] if api == "get_mode" else ["security_mode"]
     elif service == "monitor":
         if "cartesian" in api:
-            specific = ["cartesian_pos", "tool_no"]
-        elif "axes" in api:
-            specific = ["axes_pos"]
+            specific = ["position", "info"]
         elif "torque" in api:
             specific = ["trq"]
         else:
-            specific = ["pulse_pos", "tool_no"] if api == "get_feedback_pulse_stream" else ["pulse_pos"]
+            specific = ["position", "info"] if api == "get_feedback_pulse_stream" else ["position"]
     elif service == "variables":
-        if "robot_pos" in api:
-            specific = ["position_type", "position", "tool_no", "frame_aux_no"]
-        elif "base_pos" in api or "station_pos" in api:
-            specific = ["position_type", "position"]
+        if any(kind in api for kind in ("robot_pos", "base_pos", "station_pos")):
+            specific = ["position", "info"]
         else:
             specific = ["value"]
     else:
@@ -201,14 +201,21 @@ def setup_service(monkeypatch, service):
                     value = SecurityModeType.MANAGEMENT
                 elif name == "values":
                     value = [seed + index, seed + index + 1]
-                elif name in ("pulse_pos", "position"):
-                    value = PulsePos([seed + index])
-                elif name == "axes_pos":
-                    value = AxesPos([float(seed + index)])
-                elif name == "cartesian_pos":
-                    value = CartesianPos(
-                        [float(seed + index)] * 6, 0.,
-                        PosConfig(1, 1, 1, 1, 1, 1, False, False))
+                elif name == "position":
+                    value = ([float(seed + index)] * 6 if service == "monitor"
+                             and ("axes" in api or "cartesian" in api)
+                             else [seed + index])
+                elif name == "info":
+                    config = PosConfig(1, 1, 1, 1, 1, 1, False, False)
+                    if service == "monitor":
+                        value = (MonitorCartesianInfo(0., config, 7) if "cartesian" in api
+                                 else MonitorFeedbackPulseStreamInfo(7))
+                    elif "robot_pos" in api:
+                        value = RobotPulseInfo(PositionType.PULSE, 7, 8)
+                    elif "base_pos" in api:
+                        value = BasePulseInfo(PositionType.PULSE)
+                    else:
+                        value = StationPulseInfo(PositionType.PULSE)
                 elif name == "trq":
                     value = [float(seed + index)]
                 elif name == "position_type":
@@ -234,6 +241,28 @@ def setup_service(monkeypatch, service):
     return SimpleNamespace(
         script=script, client=client, service=service_mock, apis=apis,
         responses=responses, streams=streams, events=events)
+
+
+@pytest.mark.parametrize(
+    "api,setting,value,reason",
+    [
+        ("set_real_variable", "REAL_VALUE", 10, "value はfloat型で指定してください"),
+        ("set_string_variable", "STRING_VALUE", "a" * 49, "value はUTF-8で48バイト以内にしてください"),
+    ],
+)
+def test_variable_validation_reason_is_logged(monkeypatch, caplog, api, setting, value, reason):
+    case = setup_service(monkeypatch, "variables")
+    validator = object.__new__(VariableAPI)
+    validator.stub = Mock()
+    monkeypatch.setattr(case.script, setting, value)
+    getattr(case.service, api).side_effect = getattr(validator, api)
+
+    assert case.script.main() == 1
+    assert reason in caplog.records[-1].getMessage()
+    assert caplog.records[-1].levelno == logging.ERROR
+    assert [entry[0] for entry in case.service.mock_calls] == case.apis[:case.apis.index(api) + 1]
+    assert not validator.stub.mock_calls
+    case.client.close.assert_called_once_with()
 
 
 def expected_arguments(service, api):
@@ -342,6 +371,8 @@ def test_stream_failure_and_cleanup(monkeypatch, caplog, capsys, service, api, f
         stream.items = iter([response] if failure == "short" else [response, error[failure]])
         assert case.script.main() == 1
     assert "非公開の詳細" not in caplog.text
+    if service == "variables" and failure == "validation":
+        assert "入力エラー" in caplog.records[-1].getMessage()
     assert [entry[0] for entry in case.service.mock_calls] == case.apis[:case.apis.index(api) + 1]
     stream.cancel.assert_called_once_with()
     case.client.close.assert_called_once_with()

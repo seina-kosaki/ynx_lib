@@ -37,14 +37,14 @@
 
 ### スカラー値
 
-Setの`value`は必須。Get/Streamの`value`も同じPython型で直接公開する。
+Setの`value`は必須。Get/Streamの`value`は以下のPython型で直接公開する。
 
 | 種別 | protobuf型 | Python型 | Set入力の制約 |
 |---|---|---|---|
 | Byte | uint32 | int | 0〜4294967295 |
 | Integer | int32 | int | -2147483648〜2147483647 |
 | Double | int32 | int | -2147483648〜2147483647。浮動小数点ではない |
-| Real | float（float32） | float | floatのみ、非有限値は許可。float32で表現できない有限値は拒否し、変換による精度変化は許容 |
+| Real | float（float32） | float | intまたはfloat、boolは不可。非有限値は許可。float32で表現できない有限値は拒否し、変換による精度変化は許容 |
 | String | string | str | UTF-8にエンコードでき、エンコード後48バイト以下 |
 
 整数の厳密な型検証は共通入力に従う。UTF-8化できない文字列も`YNXValidationError`。
@@ -76,25 +76,34 @@ set_station_pos_variable(no, position, *, timeout=None)
 | Byte、Integer、Double | `value: int` |
 | Real | `value: float` |
 | String | `value: str` |
-| RobotPos | `position_type: PositionType \| None`、`position: PulsePos \| CartesianPositionData \| None`、`tool_no: int`、`frame_aux_no: int` |
-| BasePos | `position_type: PositionType \| None`、`position: PulsePos \| CartesianPositionData \| None` |
-| StationPos | `position_type: PositionType \| None`、`position: PulsePos \| None` |
+| RobotPos | `position: list[int] \| list[float] \| None`、`info: RobotCartesianInfo \| RobotPulseInfo \| RobotUnselectedInfo` |
+| BasePos | `position: list[int] \| list[float] \| None`、`info: BaseCartesianInfo \| BasePulseInfo \| BaseUnselectedInfo` |
+| StationPos | `position: list[int] \| None`、`info: StationPulseInfo \| StationUnselectedInfo` |
 
-位置oneofは排他的。選択された`pulse`はPULSEと`PulsePos`、`base`/`robot`/`user`/`tool`は対応するPositionTypeと`CartesianPositionData`に変換する。未選択なら`position_type`と`position`はともにNone。RobotPosの`tool_no`と`frame_aux_no`はpresenceのないprotobufスカラーであり、未設定と0を区別せず受信値をそのまま保持する。
+位置oneofは排他的。選択された`pulse`は`PositionType.PULSE`と受信順・受信要素数の`list[int]`、`base`/`robot`/`user`/`tool`は対応するPositionTypeと直交`list[float]`に変換する。RobotPosは全5選択肢、BasePosはpulse/base、StationPosはpulseを持つ。未選択なら`info.position_type`と`position`はともにNone。成功statusでも未選択を扱う。RobotPosの`tool_no`と`frame_aux_no`はpresenceのない応答スカラーであり、未設定と0を区別せず、位置未選択時も受信値を保持する。
 
-### Cartesian応答型
+### 位置付加情報型
 
-選択された直交位置を独自型に変換する。float値は受信値をそのまま保持する。
+以下の型はすべて`src.client.services.variable`からimportするfrozen dataclassで、名前付き属性で参照し、分割代入は提供しない。`PosConfig`も既存のfrozen dataclass。レスポンス自体はNamedTupleで、`position`のlistは変更可能。同じAPIでも選択に応じて型を変え、表にない属性を設けない。
 
-| 型 | 全属性 |
-|---|---|
-| `CartesianPositionData` | `pos: list[float]`（`[x, y, z, rx, ry, rz]`の固定6要素）、`aux: float`、`pos_config: PosConfig` |
+| 型 | 対象 | 全属性 |
+|---|---|---|
+| `RobotCartesianInfo` | RobotPos直交 | `position_type: PositionType`、`tool_no: int`、`frame_aux_no: int`、`aux: float`、`pos_config: PosConfig` |
+| `RobotPulseInfo` | RobotPosパルス | `position_type: PositionType`、`tool_no: int`、`frame_aux_no: int` |
+| `RobotUnselectedInfo` | RobotPos未選択 | `position_type: None`、`tool_no: int`、`frame_aux_no: int` |
+| `BaseCartesianInfo` | BasePos直交 | `position_type: PositionType`、`aux: float`、`pos_config: PosConfig` |
+| `BasePulseInfo` | BasePosパルス | `position_type: PositionType` |
+| `BaseUnselectedInfo` | BasePos未選択 | `position_type: None` |
+| `StationPulseInfo` | StationPosパルス | `position_type: PositionType` |
+| `StationUnselectedInfo` | StationPos未選択 | `position_type: None` |
 
-`pos`の順序は、protobufの`point.x`、`point.y`、`point.z`、`orient.rx`、`orient.ry`、`orient.rz`に対応する。単発取得とストリームの各応答で同じ形を使う。入力用の`CartesianPos`とは統一しない。
+`position_type`は選択された座標種別、`tool_no`は応答のツール番号、`frame_aux_no`は応答の補助座標フレーム番号、`aux`は直交位置の補助情報、`pos_config`は姿勢設定。BasePos・StationPosには応答に存在しないツール番号や補助フレーム番号を追加しない。
 
-選択済み直交位置の`pos`、`point`、`orient`が不在の場合、不在部分をprotobuf既定値として扱い、`pos`の該当要素を`0.0`にする。`pos_config`が不在なら`side=PosConfigSide.UNSPECIFIED`、`elbow=PosConfigElbow.UNSPECIFIED`、`flip=PosConfigFlip.UNSPECIFIED`、`r180`、`t180`、`s180`は各`PosConfigAngle180.UNSPECIFIED`、`ex1=False`、`ex2=False`とする。`aux`はpresenceのないスカラーであり受信値をそのまま保持し、未設定時は`0.0`。個々の入れ子が存在すれば、その受信値と不在部分の既定値をそれぞれ保持する。`PosConfig`のenum値は既存型に従い、未知値はintで保持する。statusの成否によらず同じ変換を行い、不在と実際のゼロ・空データは区別できない。直交位置のoneof自体が未選択の場合は、従来どおり`position_type`と`position`をともにNoneとする。
+直交`position`は選択されたoneofの`pos.point.x`、`point.y`、`point.z`、`pos.orient.rx`、`orient.ry`、`orient.rz`順の固定6要素。`info.aux`と`info.pos_config`は選択された直交値から得る。パルスは選択された`pulse.pos`をlistにする。単発とストリーム各応答で同じ形を使う。入力用の`CartesianPos`・`PulsePos`およびSet入力は変更しない。
 
-`pos`は直交位置応答用独自型の公開属性であり、旧形式の`pos.point`や`pos.orient`へのアクセスは提供しない。この変更による旧形式との互換性は保証しない。
+選択済み直交位置の`pos`、`point`、`orient`が不在の場合、不在部分をprotobuf既定値として扱い、`position`の該当要素を`0.0`にする。`pos_config`が不在なら`side=PosConfigSide.UNSPECIFIED`、`elbow=PosConfigElbow.UNSPECIFIED`、`flip=PosConfigFlip.UNSPECIFIED`、`r180`、`t180`、`s180`は各`PosConfigAngle180.UNSPECIFIED`、`ex1=False`、`ex2=False`とする。`aux`はpresenceのないスカラーであり受信値をそのまま保持し、未設定時は`0.0`。個々の入れ子が存在すれば、その受信値と不在部分の既定値をそれぞれ保持する。`PosConfig`のenum値は既存型に従い、未知値はintで保持する。statusの成否によらず同じ変換を行い、不在と実際のゼロ・空データは区別できない。oneof自体が未選択の場合は、`info.position_type`と`position`をともにNoneとする。
+
+これは破壊的変更。旧`position.pos`は直接`position`に、旧直交`position.aux`・`.pos_config`および応答直下`position_type`・RobotPosの`tool_no`・`frame_aux_no`は`info`の属性に移る。旧`CartesianPositionData`は対象応答に使わない。呼び出し側は属性アクセスと分割代入を更新する。
 
 `StatusCode`は番号とメーカー名を保持し、未知の番号の名前は`UNKNOWN_STATUS_<番号>`。全RPC共通で0 `STATUS_UNSPECIFIED`、1 `STATUS_SUCCESS`、2 `STATUS_UNKNOWN_ERROR`、3 `STATUS_NO_OUTRANGE`。追加の定義は位置Get/Streamで4 `STATUS_NOT_INITIALIZED`、String Setで4 `STATUS_STRING_LENGTH_OVER`、位置Setで4 `STATUS_POS_TYPE_UNKNOWN`・5 `STATUS_POS_TYPE_UNSUPPORTED`、RobotPos Setのみ6 `STATUS_TOOL_NO_OUTRANGE`・7 `STATUS_FRAME_AUX_NO_MISSING`・8 `STATUS_FRAME_AUX_NO_OUTRANGE`。
 
@@ -105,9 +114,9 @@ set_station_pos_variable(no, position, *, timeout=None)
 ## 受け入れ条件
 
 - 24 RPCについてモックで正しいrequest、stub、全結果属性とRPC固有レスポンス型を検証し、protobufを公開しない。
-- 各入力の型・境界・範囲外、int32/uint32、UTF-8の48バイト境界と変換不能文字、Real/rateの非有限値・float32範囲と精度変化、rateの0以下・250・超過を検証する。
-- 全位置oneofと型の対応、USERのframe_aux_no必須、入力None時の未設定、位置oneof未選択時の`position_type`と`position`の両方のNoneを検証する。RobotPos・BasePosのGetとStreamで成功・失敗statusそれぞれについて、選択済みCartesianの`pos`、`point`、`orient`、`pos_config`を個別に不在とした場合と全て不在の場合の型・既定値、部分的に存在する値、実際のゼロ値との区別不能、既知・未知Enumの保持を検証する。選択済みpulseの空配列と受信値、presenceのないスカラーの保持も確認する。
-- RobotPos・BasePosの単発取得とストリーム各応答の選択済み直交位置について、`pos`が`list[float]`の固定6要素であり、protobufの`point.x/y/z`、`orient.rx/ry/rz`順に値を保持することを確認する。入れ子の不在・部分値は対応要素のprotobuf既定値（`0.0`）になること、`aux`と`pos_config`を維持すること、入力用`CartesianPos`とは別型であることを確認する。
+- 各入力の型・境界・範囲外、int32/uint32、UTF-8の48バイト境界と変換不能文字、Realのint・float入力とbool拒否、Real/rateの非有限値・float32範囲と精度変化、rateの0以下・250・超過を検証する。
+- 全位置oneofと型の対応、USERのframe_aux_no必須、入力None時の未設定、成功・失敗statusの未選択時に`info.position_type`と`position`がNoneとなることを検証する。RobotPos・BasePosのGetとStreamで成功・失敗statusそれぞれについて、選択済みCartesianの`pos`、`point`、`orient`、`pos_config`を個別に不在とした場合と全て不在の場合の型・既定値、部分的に存在する値、実際のゼロ値との区別不能、既知・未知Enumの保持を検証する。選択済みpulseの空・6要素以外を含む受信配列、未選択時を含むRobotPosスカラーの保持も確認する。
+- 全位置Get・Streamで4要素の属性アクセス・分割順、選択に応じたinfo型・全属性・frozen性、パルスと未選択に`aux`・`pos_config`がないことを確認する。RobotPos・BasePos直交の`position`が`list[float]`の固定6要素でprotobufの`point.x/y/z`、`orient.rx/ry/rz`順、`info.aux`と`info.pos_config`が受信由来であることを確認する。入力用位置型とSet入力は変更しない。
 - 各RPCの成功・失敗・未知status、timestamp存在・不在、通信失敗を検証する。Streamは反復、失敗statusのyield、正常終了、cancel、with、再接続なしを検証する。
 - 自分のcancel後のCANCELLEDと同時CANCELLEDは正常終了、cancel前CANCELLEDおよびcancel後の非CANCELLEDエラーは例外とする。応答引き渡しの確定とcancelの両方の順序をモックで検証する。
 - `.pyi`の整備は当面不要。ルートexportと`py.typed`は低レイヤー完成後のパッケージ統合時に対応する。

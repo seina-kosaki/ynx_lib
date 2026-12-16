@@ -1,5 +1,5 @@
 import math
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 from enum import IntEnum
 from typing import get_type_hints
 from unittest.mock import Mock
@@ -94,9 +94,10 @@ def test_get_and_stream_all_types(api, kind, rpc_kind, value, streaming):
     if value is not None:
         assert result.value == value
     else:
-        assert result.position_type == PositionType.PULSE and result.position == PulsePos([1, -2])
+        assert result.position == [1, -2]
+        assert result.info.position_type is PositionType.PULSE
         if kind == "robot_pos":
-            assert result.tool_no == 0 and result.frame_aux_no == 0
+            assert result.info.tool_no == 0 and result.info.frame_aux_no == 0
 
 
 @pytest.mark.parametrize("kind,rpc_kind,value", KINDS)
@@ -163,7 +164,7 @@ def test_missing_position_oneof_is_preserved(api, rpc):
               "GetBasePosVariable": api.get_base_pos_variable,
               "GetStationPosVariable": api.get_station_pos_variable}[rpc]
     result = method(0)
-    assert result.position_type is None and result.position is None
+    assert result.info.position_type is None and result.position is None
 
 
 @pytest.mark.parametrize("field,position_type", [
@@ -176,35 +177,64 @@ def test_cartesian_presence_and_position_type(api, field, position_type):
     cart.SetInParent()
     api.stub.GetRobotPosVariable.return_value = proto
     result = api.get_robot_pos_variable(1)
-    assert result.position_type == position_type and result.tool_no == 5 and result.frame_aux_no == 7
-    assert result.position == _empty_cartesian()
+    assert result.info.position_type == position_type
+    assert result.info.tool_no == 5 and result.info.frame_aux_no == 7
+    assert result.position == _empty_position()
+    assert result.info.aux == 0.0 and result.info.pos_config == _empty_config()
     cart.pos.SetInParent()
     result = api.get_robot_pos_variable(1)
-    assert result.position.pos == _empty_cartesian().pos
+    assert result.position == _empty_position()
     cart.pos.point.x, cart.pos.point.y, cart.pos.point.z = 1.0, 2.0, 3.0
     result = api.get_robot_pos_variable(1)
-    assert result.position.pos == [1.0, 2.0, 3.0, 0.0, 0.0, 0.0]
+    assert result.position == [1.0, 2.0, 3.0, 0.0, 0.0, 0.0]
     cart.pos.orient.rx, cart.pos.orient.ry, cart.pos.orient.rz = 4.0, 5.0, 6.0
     cart.pos_config.side = 987
     result = api.get_robot_pos_variable(1)
-    assert result.position.pos == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
-    assert result.position.pos_config.side == 987
+    assert result.position == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    assert result.info.pos_config.side == 987
 
 
-def _empty_cartesian():
-    return variable.CartesianPositionData(
-        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        0.0,
-        PosConfig(PosConfigSide.UNSPECIFIED, PosConfigElbow.UNSPECIFIED,
-                  PosConfigFlip.UNSPECIFIED, PosConfigAngle180.UNSPECIFIED,
-                  PosConfigAngle180.UNSPECIFIED, PosConfigAngle180.UNSPECIFIED, False, False),
-    )
+def _empty_position():
+    return [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 
-def test_cartesian_response_field_annotations_are_not_optional():
-    assert get_type_hints(variable.CartesianPositionData) == {
-        "pos": list[float], "aux": float, "pos_config": PosConfig,
+def _empty_config():
+    return PosConfig(PosConfigSide.UNSPECIFIED, PosConfigElbow.UNSPECIFIED,
+                     PosConfigFlip.UNSPECIFIED, PosConfigAngle180.UNSPECIFIED,
+                     PosConfigAngle180.UNSPECIFIED, PosConfigAngle180.UNSPECIFIED, False, False)
+
+
+def test_position_info_types_are_frozen_and_match_contract():
+    expected = {
+        variable.RobotCartesianInfo: {
+            "position_type": PositionType, "tool_no": int, "frame_aux_no": int,
+            "aux": float, "pos_config": PosConfig,
+        },
+        variable.RobotPulseInfo: {
+            "position_type": PositionType, "tool_no": int, "frame_aux_no": int,
+        },
+        variable.RobotUnselectedInfo: {
+            "position_type": type(None), "tool_no": int, "frame_aux_no": int,
+        },
+        variable.BaseCartesianInfo: {
+            "position_type": PositionType, "aux": float, "pos_config": PosConfig,
+        },
+        variable.BasePulseInfo: {"position_type": PositionType},
+        variable.BaseUnselectedInfo: {"position_type": type(None)},
+        variable.StationPulseInfo: {"position_type": PositionType},
+        variable.StationUnselectedInfo: {"position_type": type(None)},
     }
+    for info_type, hints in expected.items():
+        assert get_type_hints(info_type) == hints
+        instance = info_type(**{
+            name: (PositionType.PULSE if typ is PositionType else
+                  _empty_config() if typ is PosConfig else
+                  1.0 if typ is float else
+                  1 if typ is int else None)
+            for name, typ in hints.items()
+        })
+        with pytest.raises(FrozenInstanceError):
+            instance.position_type = PositionType.BASE
 
 
 @pytest.mark.parametrize("kind", ["robot", "base"])
@@ -233,21 +263,20 @@ def test_cartesian_defaults_partial_values_and_presence(api, kind, streaming, st
     method = getattr(api, f"get_{kind}_pos_variable" + ("_stream" if streaming else ""))
     result = next(method(0, 1)) if streaming else method(0)
     assert result.status.code == status and result.timestamp is None
-    assert result.position_type is PositionType.BASE
+    assert result.info.position_type is PositionType.BASE
     position = result.position
-    assert type(position) is variable.CartesianPositionData
-    assert type(position.pos) is list
-    assert len(position.pos) == 6 and all(type(value) is float for value in position.pos)
+    assert type(position) is list
+    assert len(position) == 6 and all(type(value) is float for value in position)
     assert not isinstance(position, CartesianPos)
-    assert type(position.pos_config) is PosConfig
-    assert position.aux == 9.0
-    assert position.pos == [
+    assert type(result.info.pos_config) is PosConfig
+    assert result.info.aux == 9.0
+    assert position == [
         1.5 if missing not in ("all", "pos", "point") else 0.0, 0.0, 0.0,
         0.0, 0.0, -2.5 if missing not in ("all", "pos", "orient") else 0.0,
     ]
-    config = position.pos_config
+    config = result.info.pos_config
     if missing in ("all", "pos_config"):
-        assert config == _empty_cartesian().pos_config
+        assert config == _empty_config()
         assert config.side is PosConfigSide.UNSPECIFIED
         assert config.elbow is PosConfigElbow.UNSPECIFIED
         assert config.flip is PosConfigFlip.UNSPECIFIED
@@ -284,16 +313,15 @@ def test_cartesian_coordinate_order_and_metadata(api, kind, streaming, status):
         assert result.status == StatusCode(
             status, "STATUS_SUCCESS" if status == 1 else "STATUS_UNKNOWN_ERROR"
         )
-        assert result.timestamp == 456 and result.position_type is PositionType.BASE
-        assert type(result.position) is variable.CartesianPositionData
-        assert type(result.position.pos) is list
-        assert result.position.pos == [1.0, -2.0, 3.0, -4.0, 5.0, -6.0]
-        assert all(type(value) is float for value in result.position.pos)
-        assert result.position.aux == 7.0
-        assert type(result.position.pos_config.flip) is int
-        assert result.position.pos_config.flip == 987
+        assert result.timestamp == 456 and result.info.position_type is PositionType.BASE
+        assert type(result.position) is list
+        assert result.position == [1.0, -2.0, 3.0, -4.0, 5.0, -6.0]
+        assert all(type(value) is float for value in result.position)
+        assert result.info.aux == 7.0
+        assert type(result.info.pos_config.flip) is int
+        assert result.info.pos_config.flip == 987
         if kind == "robot":
-            assert (result.tool_no, result.frame_aux_no) == (8, 9)
+            assert (result.info.tool_no, result.info.frame_aux_no) == (8, 9)
 
 
 @pytest.mark.parametrize("kind", ["robot", "base", "station"])
@@ -309,12 +337,12 @@ def test_empty_pulse_and_unselected_oneof(api, kind, streaming, status):
         return next(method(0, 1)) if streaming else method(0)
     assert proto.WhichOneof("pos") is None
     absent = get()
-    assert absent.position_type is None and absent.position is None and absent.timestamp is None
+    assert absent.info.position_type is None and absent.position is None and absent.timestamp is None
     proto.pulse.SetInParent()
     assert proto.WhichOneof("pos") == "pulse"
     selected = get()
     assert selected.status.code == status
-    assert selected.position_type is PositionType.PULSE and selected.position == PulsePos([])
+    assert selected.info.position_type is PositionType.PULSE and selected.position == []
 
 
 @pytest.mark.parametrize("kind", ["robot", "base"])
@@ -333,7 +361,7 @@ def test_cartesian_empty_and_explicit_zero_are_indistinguishable(api, kind, stre
     proto.base.pos.point.SetInParent()
     proto.base.pos.orient.SetInParent()
     proto.base.pos_config.SetInParent()
-    assert get().position == empty == _empty_cartesian()
+    assert get().position == empty == _empty_position()
 
 
 @pytest.mark.parametrize("position_type,field", [
@@ -386,7 +414,12 @@ def test_invalid_number(api, no):
     ("set_byte_variable", -1), ("set_byte_variable", 2**32),
     ("set_byte_variable", True), ("set_integer_variable", -(2**31)-1),
     ("set_double_variable", 2**31), ("set_double_variable", 1.0),
-    ("set_real_variable", 1), ("set_real_variable", 3.5e38),
+    ("set_real_variable", True), ("set_real_variable", False),
+    ("set_real_variable", "1"), ("set_real_variable", 3.5e38),
+    ("set_real_variable", -3.5e38),
+    ("set_real_variable", int(variable._FLOAT32_MAX) + 1),
+    ("set_real_variable", -(int(variable._FLOAT32_MAX) + 1)),
+    ("set_real_variable", 10**400), ("set_real_variable", -(10**400)),
     ("set_string_variable", "あ" * 17), ("set_string_variable", "\ud800"),
 ])
 def test_invalid_scalar_values_are_not_sent(api, method, value):
@@ -410,6 +443,35 @@ def test_scalar_boundaries_and_float32(api):
         api.set_real_variable(0, value)
         actual = api.stub.SetRealVariable.call_args.args[0].value
         assert (math.isnan(actual) if math.isnan(value) else actual == (0.0 if value == 1e-100 else value))
+
+
+@pytest.mark.parametrize("value,expected", [
+    (0, 0.0), (10, 10.0), (-10, -10.0), (2**24 + 1, float(2**24)),
+    (int(variable._FLOAT32_MAX), variable._FLOAT32_MAX),
+    (-int(variable._FLOAT32_MAX), -variable._FLOAT32_MAX),
+    (variable._FLOAT32_MAX, variable._FLOAT32_MAX),
+    (-variable._FLOAT32_MAX, -variable._FLOAT32_MAX),
+])
+def test_real_set_accepts_int_and_float(api, value, expected):
+    api.stub.SetRealVariable.return_value = _pb_response("SetRealVariable", None)
+    api.set_real_variable(0, value)
+    request = api.stub.SetRealVariable.call_args.args[0]
+    assert type(request.value) is float
+    assert request.value == expected
+
+
+def test_real_set_value_annotation():
+    assert get_type_hints(variable.VariableAPI.set_real_variable)["value"] == int | float
+
+
+@pytest.mark.parametrize("value", [
+    int(variable._FLOAT32_MAX) + 1, -(int(variable._FLOAT32_MAX) + 1),
+    10**400, -(10**400),
+])
+def test_real_set_out_of_range_int_is_validation_error(api, value):
+    with pytest.raises(YNXValidationError, match="float32"):
+        api.set_real_variable(0, value)
+    api.stub.SetRealVariable.assert_not_called()
 
 
 @pytest.mark.parametrize("rate", [True, "1", float("nan"), float("inf"), float("-inf"),

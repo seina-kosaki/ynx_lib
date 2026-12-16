@@ -38,33 +38,33 @@ def main():
         client = RCSClient()
         monitor = client.monitor
 
-        status, timestamp, pulse_pos = monitor.get_pulse(
+        status, timestamp, position = monitor.get_pulse(
             group_no=GROUP_NO, timeout=TIMEOUT
         )
         logger.info("API: get_pulse / 応答型: GetPulseResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
-        logger.info("pulse_pos: PulsePos = %r", pulse_pos)
+        logger.info("position: list[int] = %r", position)
 
         stream = monitor.get_pulse_stream(group_no=GROUP_NO, rate=RATE, timeout=TIMEOUT)
         try:
             iterator = iter(stream)
             for _ in range(COUNT):
-                status, timestamp, pulse_pos = next(iterator)
+                status, timestamp, position = next(iterator)
                 logger.info("API: get_pulse_stream / 応答型: GetPulseStreamResponse")
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
-                logger.info("pulse_pos: PulsePos = %r", pulse_pos)
+                logger.info("position: list[int] = %r", position)
         finally:
             stream.cancel()
 
-        status, timestamp, axes_pos = monitor.get_axes_pos(
+        status, timestamp, position = monitor.get_axes_pos(
             group_no=GROUP_NO, timeout=TIMEOUT
         )
         logger.info("API: get_axes_pos / 応答型: GetAxesPosResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
-        logger.info("axes_pos: AxesPos = %r", axes_pos)
+        logger.info("position: list[float] = %r", position)
 
         stream = monitor.get_axes_pos_stream(
             group_no=GROUP_NO, rate=RATE, timeout=TIMEOUT
@@ -72,17 +72,17 @@ def main():
         try:
             iterator = iter(stream)
             for _ in range(COUNT):
-                status, timestamp, axes_pos = next(iterator)
+                status, timestamp, position = next(iterator)
                 logger.info(
                     "API: get_axes_pos_stream / 応答型: GetAxesPosStreamResponse"
                 )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
-                logger.info("axes_pos: AxesPos = %r", axes_pos)
+                logger.info("position: list[float] = %r", position)
         finally:
             stream.cancel()
 
-        status, timestamp, cartesian_pos, tool_no = monitor.get_cartesian_pos(
+        status, timestamp, position, info = monitor.get_cartesian_pos(
             group_no=GROUP_NO,
             tool_no=TOOL_NO,
             pos_type=POS_TYPE,
@@ -92,8 +92,8 @@ def main():
         logger.info("API: get_cartesian_pos / 応答型: GetCartesianPosResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
-        logger.info("cartesian_pos: CartesianPos = %r", cartesian_pos)
-        logger.info("tool_no: int = %r", tool_no)
+        logger.info("position: list[float] = %r", position)
+        logger.info("info: MonitorCartesianInfo = %r", info)
 
         stream = monitor.get_cartesian_pos_stream(
             group_no=GROUP_NO,
@@ -106,24 +106,24 @@ def main():
         try:
             iterator = iter(stream)
             for _ in range(COUNT):
-                status, timestamp, cartesian_pos, tool_no = next(iterator)
+                status, timestamp, position, info = next(iterator)
                 logger.info(
                     "API: get_cartesian_pos_stream / 応答型: GetCartesianPosStreamResponse"
                 )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
-                logger.info("cartesian_pos: CartesianPos = %r", cartesian_pos)
-                logger.info("tool_no: int = %r", tool_no)
+                logger.info("position: list[float] = %r", position)
+                logger.info("info: MonitorCartesianInfo = %r", info)
         finally:
             stream.cancel()
 
-        status, timestamp, pulse_pos = monitor.get_feedback_pulse(
+        status, timestamp, position = monitor.get_feedback_pulse(
             group_no=GROUP_NO, timeout=TIMEOUT
         )
         logger.info("API: get_feedback_pulse / 応答型: GetFeedbackPulseResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
-        logger.info("pulse_pos: PulsePos = %r", pulse_pos)
+        logger.info("position: list[int] = %r", position)
 
         stream = monitor.get_feedback_pulse_stream(
             group_no=GROUP_NO, rate=RATE, timeout=TIMEOUT
@@ -131,24 +131,24 @@ def main():
         try:
             iterator = iter(stream)
             for _ in range(COUNT):
-                status, timestamp, pulse_pos, tool_no = next(iterator)
+                status, timestamp, position, info = next(iterator)
                 logger.info(
                     "API: get_feedback_pulse_stream / 応答型: GetFeedbackPulseStreamResponse"
                 )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
-                logger.info("pulse_pos: PulsePos = %r", pulse_pos)
-                logger.info("tool_no: int = %r", tool_no)
+                logger.info("position: list[int] = %r", position)
+                logger.info("info: MonitorFeedbackPulseStreamInfo = %r", info)
         finally:
             stream.cancel()
 
-        status, timestamp, axes_pos = monitor.get_feedback_axes_pos(
+        status, timestamp, position = monitor.get_feedback_axes_pos(
             group_no=GROUP_NO, timeout=TIMEOUT
         )
         logger.info("API: get_feedback_axes_pos / 応答型: GetFeedbackAxesPosResponse")
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
-        logger.info("axes_pos: AxesPos = %r", axes_pos)
+        logger.info("position: list[float] = %r", position)
 
         stream = monitor.get_feedback_axes_pos_stream(
             group_no=GROUP_NO, rate=RATE, timeout=TIMEOUT
@@ -156,17 +156,17 @@ def main():
         try:
             iterator = iter(stream)
             for _ in range(COUNT):
-                status, timestamp, axes_pos = next(iterator)
+                status, timestamp, position = next(iterator)
                 logger.info(
                     "API: get_feedback_axes_pos_stream / 応答型: GetFeedbackAxesPosStreamResponse"
                 )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
-                logger.info("axes_pos: AxesPos = %r", axes_pos)
+                logger.info("position: list[float] = %r", position)
         finally:
             stream.cancel()
 
-        status, timestamp, cartesian_pos, tool_no = monitor.get_feedback_cartesian_pos(
+        status, timestamp, position, info = monitor.get_feedback_cartesian_pos(
             group_no=GROUP_NO,
             tool_no=TOOL_NO,
             pos_type=POS_TYPE,
@@ -178,8 +178,8 @@ def main():
         )
         logger.info("status: StatusCode = %r", status)
         logger.info("timestamp: int | None = %r", timestamp)
-        logger.info("cartesian_pos: CartesianPos = %r", cartesian_pos)
-        logger.info("tool_no: int = %r", tool_no)
+        logger.info("position: list[float] = %r", position)
+        logger.info("info: MonitorCartesianInfo = %r", info)
 
         stream = monitor.get_feedback_cartesian_pos_stream(
             group_no=GROUP_NO,
@@ -192,14 +192,14 @@ def main():
         try:
             iterator = iter(stream)
             for _ in range(COUNT):
-                status, timestamp, cartesian_pos, tool_no = next(iterator)
+                status, timestamp, position, info = next(iterator)
                 logger.info(
                     "API: get_feedback_cartesian_pos_stream / 応答型: GetFeedbackCartesianPosStreamResponse"
                 )
                 logger.info("status: StatusCode = %r", status)
                 logger.info("timestamp: int | None = %r", timestamp)
-                logger.info("cartesian_pos: CartesianPos = %r", cartesian_pos)
-                logger.info("tool_no: int = %r", tool_no)
+                logger.info("position: list[float] = %r", position)
+                logger.info("info: MonitorCartesianInfo = %r", info)
         finally:
             stream.cancel()
 

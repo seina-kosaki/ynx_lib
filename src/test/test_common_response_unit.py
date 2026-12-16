@@ -26,8 +26,21 @@ SERVICE_MODULES = (
 from src.client.services.alarm_control import AlarmItem, ErrorItem
 from src.client.services.mode_get import ModeType, SecurityModeType
 from src.client.services.system_info import ControllerType, GroupProperties, VersionFirmware
-from src.client.services.variable import CartesianPositionData
-from src.client.types.position import AxesPos, CartesianPos, PositionType, PulsePos
+from src.client.services.realtime_monitor import (
+    MonitorCartesianInfo,
+    MonitorFeedbackPulseStreamInfo,
+)
+from src.client.services.variable import (
+    BaseCartesianInfo,
+    BasePulseInfo,
+    BaseUnselectedInfo,
+    RobotCartesianInfo,
+    RobotPulseInfo,
+    RobotUnselectedInfo,
+    StationPulseInfo,
+    StationUnselectedInfo,
+)
+from src.client.types.position import PosConfig
 
 
 EXPECTED = {}
@@ -46,18 +59,18 @@ register("job_control", "JobStart WaitForJobEnd")
 register("mode_get", "GetMode", ("mode", ModeType), ("remote", int))
 register("mode_get", "GetSecurityMode", ("security_mode", SecurityModeType))
 for kind, field, typ in (
-    ("Pulse", "pulse_pos", PulsePos),
-    ("AxesPos", "axes_pos", AxesPos),
-    ("CartesianPos", "cartesian_pos", CartesianPos),
-    ("FeedbackPulse", "pulse_pos", PulsePos),
-    ("FeedbackAxesPos", "axes_pos", AxesPos),
-    ("FeedbackCartesianPos", "cartesian_pos", CartesianPos),
+    ("Pulse", "position", list[int]),
+    ("AxesPos", "position", list[float]),
+    ("CartesianPos", "position", list[float]),
+    ("FeedbackPulse", "position", list[int]),
+    ("FeedbackAxesPos", "position", list[float]),
+    ("FeedbackCartesianPos", "position", list[float]),
     ("FeedbackTorque", "trq", list[float]),
 ):
-    extra = (("tool_no", int),) if "CartesianPos" in kind else ()
+    extra = (("info", MonitorCartesianInfo),) if "CartesianPos" in kind else ()
     register("realtime_monitor", "Get" + kind, (field, typ), *extra)
     if kind == "FeedbackPulse":
-        extra = (("tool_no", int),)
+        extra = (("info", MonitorFeedbackPulseStreamInfo),)
     register("realtime_monitor", "Get" + kind + "Stream", (field, typ), *extra)
 register("motion_control", "StartMotion StopMotion AbortMotion")
 register("servo_power_control", "PowerOnServos PowerOffServos")
@@ -69,10 +82,13 @@ register("target_control", "ReceiveTarget", ("received_target_status", StatusCod
 for kind, typ in (("Byte", int), ("Integer", int), ("Double", int), ("Real", float), ("String", str)):
     register("variable", f"Get{kind}Variable Get{kind}VariableStream", ("value", typ))
 for kind in ("RobotPos", "BasePos", "StationPos"):
-    position = PulsePos | None if kind == "StationPos" else PulsePos | CartesianPositionData | None
-    fields = [("position_type", PositionType | None), ("position", position)]
-    if kind == "RobotPos":
-        fields.extend((("tool_no", int), ("frame_aux_no", int)))
+    position = list[int] | None if kind == "StationPos" else list[int] | list[float] | None
+    info = {
+        "RobotPos": RobotCartesianInfo | RobotPulseInfo | RobotUnselectedInfo,
+        "BasePos": BaseCartesianInfo | BasePulseInfo | BaseUnselectedInfo,
+        "StationPos": StationPulseInfo | StationUnselectedInfo,
+    }[kind]
+    fields = [("position", position), ("info", info)]
     register("variable", f"Get{kind}Variable Get{kind}VariableStream", *fields)
 register("variable", "SetByteVariable SetIntegerVariable SetDoubleVariable SetRealVariable "
          "SetStringVariable SetRobotPosVariable SetBasePosVariable SetStationPosVariable")

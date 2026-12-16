@@ -93,6 +93,56 @@ class CartesianPositionData:
     pos_config: PosConfig
 
 
+@dataclass(frozen=True)
+class RobotCartesianInfo:
+    position_type: PositionType
+    tool_no: int
+    frame_aux_no: int
+    aux: float
+    pos_config: PosConfig
+
+
+@dataclass(frozen=True)
+class RobotPulseInfo:
+    position_type: PositionType
+    tool_no: int
+    frame_aux_no: int
+
+
+@dataclass(frozen=True)
+class RobotUnselectedInfo:
+    position_type: None
+    tool_no: int
+    frame_aux_no: int
+
+
+@dataclass(frozen=True)
+class BaseCartesianInfo:
+    position_type: PositionType
+    aux: float
+    pos_config: PosConfig
+
+
+@dataclass(frozen=True)
+class BasePulseInfo:
+    position_type: PositionType
+
+
+@dataclass(frozen=True)
+class BaseUnselectedInfo:
+    position_type: None
+
+
+@dataclass(frozen=True)
+class StationPulseInfo:
+    position_type: PositionType
+
+
+@dataclass(frozen=True)
+class StationUnselectedInfo:
+    position_type: None
+
+
 class GetByteVariableResponse(NamedTuple):
     """BYTE変数の単発取得応答。
 
@@ -258,139 +308,133 @@ class GetStringVariableStreamResponse(NamedTuple):
 class GetRobotPosVariableResponse(NamedTuple):
     """ロボット位置変数の単発取得応答。
 
-    位置oneofが未選択ならposition_typeとpositionはともにNone。
+    位置oneofが未選択ならinfo.position_typeとpositionはともにNone。
 
     Attributes:
         status (StatusCode): 取得結果の番号と名称。
 
         timestamp (int | None): 応答時刻。応答にない場合はNone。
 
-        position_type (PositionType | None): 取得位置の座標種別。
+        position (list[int] | list[float] | None): パルスまたは直交位置。未選択時はNone。
 
-        position (PulsePos | CartesianPositionData | None): 取得位置データ。
-
-        tool_no (int): ツール番号。未設定と0を区別せず受信値を保持する。
-
-        frame_aux_no (int): 補助座標フレーム番号。未設定と0を区別しない。
+        info (RobotCartesianInfo | RobotPulseInfo | RobotUnselectedInfo):
+            position_type、tool_no、frame_aux_noを保持する付加情報。
+            直交位置ではauxとpos_configも保持する。番号は未設定と0を区別しない。
     """
 
     status: StatusCode
     timestamp: int | None
-    position_type: PositionType | None
-    position: PulsePos | CartesianPositionData | None
-    tool_no: int
-    frame_aux_no: int
+    position: list[int] | list[float] | None
+    info: RobotCartesianInfo | RobotPulseInfo | RobotUnselectedInfo
 
 
 class GetRobotPosVariableStreamResponse(NamedTuple):
     """ロボット位置変数ストリームの各応答。
 
-    位置oneofが未選択ならposition_typeとpositionはともにNone。
+    位置oneofが未選択ならinfo.position_typeとpositionはともにNone。
 
     Attributes:
         status (StatusCode): 取得結果の番号と名称。
 
         timestamp (int | None): 応答時刻。応答にない場合はNone。
 
-        position_type (PositionType | None): 取得位置の座標種別。
+        position (list[int] | list[float] | None): パルスまたは直交位置。未選択時はNone。
 
-        position (PulsePos | CartesianPositionData | None): 取得位置データ。
-
-        tool_no (int): ツール番号。未設定と0を区別せず受信値を保持する。
-
-        frame_aux_no (int): 補助座標フレーム番号。未設定と0を区別しない。
+        info (RobotCartesianInfo | RobotPulseInfo | RobotUnselectedInfo):
+            position_type、tool_no、frame_aux_noを保持する付加情報。
+            直交位置ではauxとpos_configも保持する。番号は未設定と0を区別しない。
     """
 
     status: StatusCode
     timestamp: int | None
-    position_type: PositionType | None
-    position: PulsePos | CartesianPositionData | None
-    tool_no: int
-    frame_aux_no: int
+    position: list[int] | list[float] | None
+    info: RobotCartesianInfo | RobotPulseInfo | RobotUnselectedInfo
 
 
 class GetBasePosVariableResponse(NamedTuple):
     """ベース位置変数の単発取得応答。
 
-    位置oneofが未選択ならposition_typeとpositionはともにNone。
+    位置oneofが未選択ならinfo.position_typeとpositionはともにNone。
 
     Attributes:
         status (StatusCode): 取得結果の番号と名称。
 
         timestamp (int | None): 応答時刻。応答にない場合はNone。
 
-        position_type (PositionType | None): 取得位置の座標種別。
+        position (list[int] | list[float] | None): パルスまたは直交位置。未選択時はNone。
 
-        position (PulsePos | CartesianPositionData | None): 取得位置データ。
+        info (BaseCartesianInfo | BasePulseInfo | BaseUnselectedInfo):
+            position_typeを保持する付加情報。直交位置ではauxとpos_configも保持する。
     """
 
     status: StatusCode
     timestamp: int | None
-    position_type: PositionType | None
-    position: PulsePos | CartesianPositionData | None
+    position: list[int] | list[float] | None
+    info: BaseCartesianInfo | BasePulseInfo | BaseUnselectedInfo
 
 
 class GetBasePosVariableStreamResponse(NamedTuple):
     """ベース位置変数ストリームの各応答。
 
-    位置oneofが未選択ならposition_typeとpositionはともにNone。
+    位置oneofが未選択ならinfo.position_typeとpositionはともにNone。
 
     Attributes:
         status (StatusCode): 取得結果の番号と名称。
 
         timestamp (int | None): 応答時刻。応答にない場合はNone。
 
-        position_type (PositionType | None): 取得位置の座標種別。
+        position (list[int] | list[float] | None): パルスまたは直交位置。未選択時はNone。
 
-        position (PulsePos | CartesianPositionData | None): 取得位置データ。
+        info (BaseCartesianInfo | BasePulseInfo | BaseUnselectedInfo):
+            position_typeを保持する付加情報。直交位置ではauxとpos_configも保持する。
     """
 
     status: StatusCode
     timestamp: int | None
-    position_type: PositionType | None
-    position: PulsePos | CartesianPositionData | None
+    position: list[int] | list[float] | None
+    info: BaseCartesianInfo | BasePulseInfo | BaseUnselectedInfo
 
 
 class GetStationPosVariableResponse(NamedTuple):
     """ステーション位置変数の単発取得応答。
 
-    位置oneofが未選択ならposition_typeとpositionはともにNone。
+    位置oneofが未選択ならinfo.position_typeとpositionはともにNone。
 
     Attributes:
         status (StatusCode): 取得結果の番号と名称。
 
         timestamp (int | None): 応答時刻。応答にない場合はNone。
 
-        position_type (PositionType | None): 取得位置の座標種別。
+        position (list[int] | None): 取得したパルス位置。未選択時はNone。
 
-        position (PulsePos | None): 取得したパルス位置。
+        info (StationPulseInfo | StationUnselectedInfo): position_typeを保持する付加情報。
     """
 
     status: StatusCode
     timestamp: int | None
-    position_type: PositionType | None
-    position: PulsePos | None
+    position: list[int] | None
+    info: StationPulseInfo | StationUnselectedInfo
 
 
 class GetStationPosVariableStreamResponse(NamedTuple):
     """ステーション位置変数ストリームの各応答。
 
-    位置oneofが未選択ならposition_typeとpositionはともにNone。
+    位置oneofが未選択ならinfo.position_typeとpositionはともにNone。
 
     Attributes:
         status (StatusCode): 取得結果の番号と名称。
 
         timestamp (int | None): 応答時刻。応答にない場合はNone。
 
-        position_type (PositionType | None): 取得位置の座標種別。
+        position (list[int] | None): 取得したパルス位置。未選択時はNone。
 
-        position (PulsePos | None): 取得したパルス位置。
+        info (StationPulseInfo | StationUnselectedInfo): position_typeを保持する付加情報。
     """
 
     status: StatusCode
     timestamp: int | None
-    position_type: PositionType | None
-    position: PulsePos | None
+    position: list[int] | None
+    info: StationPulseInfo | StationUnselectedInfo
 
 
 class SetByteVariableResponse(NamedTuple):
@@ -516,9 +560,9 @@ def _timeout(value):
 
 
 def _real(value):
-    if type(value) is not float:
-        raise YNXValidationError("value はfloat型で指定してください")
-    if math.isfinite(value) and abs(value) > _FLOAT32_MAX:
+    if type(value) not in (int, float):
+        raise YNXValidationError("value はintまたはfloat型で指定してください")
+    if (type(value) is int or math.isfinite(value)) and abs(value) > _FLOAT32_MAX:
         raise YNXValidationError("value はfloat32の範囲内で指定してください")
 
 
@@ -570,7 +614,7 @@ def _enum(enum_type, value):
         return value
 
 
-def _cartesian(value):
+def _cartesian(value, position_type, kind, response):
     frame = value.pos
     pos = [
         frame.point.x,
@@ -591,13 +635,29 @@ def _cartesian(value):
         source.ex1,
         source.ex2,
     )
-    return CartesianPositionData(pos, value.aux, config)
+    if kind == "robot":
+        info = RobotCartesianInfo(
+            position_type,
+            response.tool_no,
+            response.frame_aux_no,
+            value.aux,
+            config,
+        )
+    else:
+        info = BaseCartesianInfo(position_type, value.aux, config)
+    return pos, info
 
 
-def _position(response):
+def _position(response, kind):
     field = response.WhichOneof("pos")
     if field is None:
-        return None, None
+        if kind == "robot":
+            return None, RobotUnselectedInfo(
+                None, response.tool_no, response.frame_aux_no
+            )
+        if kind == "base":
+            return None, BaseUnselectedInfo(None)
+        return None, StationUnselectedInfo(None)
     position_type = {
         "pulse": PositionType.PULSE,
         "base": PositionType.BASE,
@@ -606,9 +666,16 @@ def _position(response):
         "tool": PositionType.TOOL,
     }[field]
     value = getattr(response, field)
-    return position_type, PulsePos(list(value.pos)) if field == "pulse" else _cartesian(
-        value
-    )
+    if field == "pulse":
+        position = list(value.pos)
+        if kind == "robot":
+            return position, RobotPulseInfo(
+                position_type, response.tool_no, response.frame_aux_no
+            )
+        if kind == "base":
+            return position, BasePulseInfo(position_type)
+        return position, StationPulseInfo(position_type)
+    return _cartesian(value, position_type, kind, response)
 
 
 def _result(response, rpc, response_type, kind):
@@ -616,10 +683,7 @@ def _result(response, rpc, response_type, kind):
     if kind == "scalar":
         values["value"] = response.value
     elif kind in ("robot", "base", "station"):
-        values["position_type"], values["position"] = _position(response)
-        if kind == "robot":
-            values["tool_no"] = response.tool_no
-            values["frame_aux_no"] = response.frame_aux_no
+        values["position"], values["info"] = _position(response, kind)
     return response_type(**values)
 
 
@@ -684,7 +748,7 @@ class VariableAPI:
     """コントローラー変数の単発取得、連続取得、設定を行うAPI。
 
     ロボット動作中の変数書き換えは予期しない動作を招くおそれがある。
-    位置応答で位置データが未設定の場合、position_typeとpositionはNone。
+    位置応答で位置データが未設定の場合、info.position_typeとpositionはNone。
     """
 
     def __init__(self, channel: grpc.Channel) -> None:
@@ -1055,14 +1119,14 @@ class VariableAPI:
         )
 
     def set_real_variable(
-        self, no: int, value: float, timeout: float | None = None
+        self, no: int, value: int | float, timeout: float | None = None  # noqa: PYI041
     ) -> SetRealVariableResponse:
         """指定番号の実変数を設定する。
 
         Args:
             no (int): 対象の変数番号。int32の範囲で指定する。
 
-            value (float): 設定するREAL変数値。有限値はfloat32の範囲内。非有限値も指定できる。
+            value (int | float): 設定するREAL変数値。boolは不可。有限値はfloat32の範囲内。非有限値も指定できる。
 
             timeout (float | None): gRPC通信のタイムアウト秒数。Noneの場合は無制限。
 
@@ -1169,13 +1233,11 @@ class VariableAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
 
-                position_type (PositionType | None): 取得位置の座標種別。
+                position (list[int] | list[float] | None): パルスまたは直交位置。未選択時はNone。
 
-                position (PulsePos | CartesianPositionData | None): 取得位置データ。
-
-                tool_no (int): ツール番号。
-
-                frame_aux_no (int): 補助座標フレーム番号。
+                info (RobotCartesianInfo | RobotPulseInfo | RobotUnselectedInfo):
+                    座標種別、ツール番号、補助座標フレーム番号を保持する付加情報。
+                    直交位置ではauxとpos_configも保持する。
         """
         return self._get(
             "GetRobotPosVariable", no, timeout, GetRobotPosVariableResponse, "robot"
@@ -1201,13 +1263,11 @@ class VariableAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
 
-                position_type (PositionType | None): 取得位置の座標種別。
+                position (list[int] | list[float] | None): パルスまたは直交位置。未選択時はNone。
 
-                position (PulsePos | CartesianPositionData | None): 取得位置データ。
-
-                tool_no (int): ツール番号。
-
-                frame_aux_no (int): 補助座標フレーム番号。
+                info (RobotCartesianInfo | RobotPulseInfo | RobotUnselectedInfo):
+                    座標種別、ツール番号、補助座標フレーム番号を保持する付加情報。
+                    直交位置ではauxとpos_configも保持する。
         """
         return self._stream(
             "GetRobotPosVariableStream",
@@ -1278,9 +1338,10 @@ class VariableAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
 
-                position_type (PositionType | None): 取得位置の座標種別。
+                position (list[int] | list[float] | None): パルスまたは直交位置。未選択時はNone。
 
-                position (PulsePos | CartesianPositionData | None): 取得位置データ。
+                info (BaseCartesianInfo | BasePulseInfo | BaseUnselectedInfo):
+                    座標種別を保持する付加情報。直交位置ではauxとpos_configも保持する。
         """
         return self._get(
             "GetBasePosVariable", no, timeout, GetBasePosVariableResponse, "base"
@@ -1306,9 +1367,10 @@ class VariableAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
 
-                position_type (PositionType | None): 取得位置の座標種別。
+                position (list[int] | list[float] | None): パルスまたは直交位置。未選択時はNone。
 
-                position (PulsePos | CartesianPositionData | None): 取得位置データ。
+                info (BaseCartesianInfo | BasePulseInfo | BaseUnselectedInfo):
+                    座標種別を保持する付加情報。直交位置ではauxとpos_configも保持する。
         """
         return self._stream(
             "GetBasePosVariableStream",
@@ -1371,9 +1433,9 @@ class VariableAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
 
-                position_type (PositionType | None): 取得位置の座標種別。
+                position (list[int] | None): 取得したパルス位置。未選択時はNone。
 
-                position (PulsePos | None): 取得したパルス位置。
+                info (StationPulseInfo | StationUnselectedInfo): 座標種別を保持する付加情報。
         """
         return self._get(
             "GetStationPosVariable",
@@ -1403,9 +1465,9 @@ class VariableAPI:
 
                 timestamp (int | None): 応答時刻（ミリ秒）。未設定時はNone。
 
-                position_type (PositionType | None): 取得位置の座標種別。
+                position (list[int] | None): 取得したパルス位置。未選択時はNone。
 
-                position (PulsePos | None): 取得したパルス位置。
+                info (StationPulseInfo | StationUnselectedInfo): 座標種別を保持する付加情報。
         """
         return self._stream(
             "GetStationPosVariableStream",

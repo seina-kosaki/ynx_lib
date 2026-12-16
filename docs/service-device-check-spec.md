@@ -9,7 +9,7 @@
 - 実行コード: 既存のPythonクライアントAPIを使う実機確認スクリプト。
 - AI開発: No。
 - 対象サービス: AlarmControl、IO、ModeGet、RealtimeMonitor、Variable、SystemInfo、ServoPowerControl、JobControl、IncrementMove、MotionControl、TargetControl。
-- 対象の確認スクリプト: IO、ModeGet、RealtimeMonitor、Variable、SystemInfo、ガード付きサーボON、ガード付きジョブ実行、ガード付き増分移動、および3点のターゲット移動。AlarmControlの既存挙動は変更しない。
+- 対象の確認スクリプト: IO、ModeGet、RealtimeMonitor、Variable、SystemInfo、ガード付きサーボON、YNXClientによるサーボON/OFF、YNXClientによるロボット位置変数書き込み、ガード付きジョブ実行、ガード付き増分移動、YNXClientによる増分移動、および3点のターゲット移動。AlarmControlの既存挙動は変更しない。
 - 今回の変更対象外: 未実装サービス、その他のワークフロー。将来の対象サービスの追加時も、この仕様書に反映する。
 - 外部API・サービス実装・RCSClientの接続先は変更しない。
 
@@ -33,6 +33,8 @@
 | MotionControl / TargetControl | `motion_target_check.py` |
 
 Python 3.10〜3.12、`grpcio`、`protobuf`を使用し、リポジトリルートを作業ディレクトリとして各ファイルをVS Codeで開き、Pythonデバッグモードで起動する。`RCSClient`の固定接続先と対応するサービス属性を使用する。既存のログ設定を使用し、標準エラー出力とカレントディレクトリの`logs/app.log`へ出力する。
+
+YNXClientを使う確認スクリプトは`src/test_client/`に置き、リポジトリルートを作業ディレクトリとしてwheelを使わず現行ソースから単独で直接起動する。各スクリプトの入力と低レイヤAPI利用の有無は、以下の個別仕様に従う。
 
 IO、ModeGet、RealtimeMonitor、Variable、SystemInfoの5ファイルは、各`main`内で`RCSClient()`を生成して対応するサービス属性を取得し、対象の全実装済みAPIを下記の記載順に直接呼び出す。選択用API定数や選択のためのif分岐、メニュー、確認プロンプト、操作ガードは設けない。通常実行ではSetを含めて連続実行し、利用者はデバッガーのブレークポイントで1操作ずつ確認する。ServoPowerControlとJobControlのガードおよび操作順は、それぞれの専用節に従う。既存の[AlarmControl実機確認スクリプト](../src/test_service/alarm_control_check.py)は、下記のAlarmControl固有の順序と挙動を維持する。
 
@@ -182,6 +184,59 @@ Setはコントローラーの変数を書き換える。位置変数の書き�
 
 実機を使わないモックテストで、呼び出し順と入力、成功、各不成立・取得失敗・ON失敗での停止、待機中断時のOFF試行、OFF失敗、接続の解放を確認する。実機での最終確認と結果判定は利用者が行う。
 
+### YNXClient：実機サーボON/OFF確認
+
+このサーボON/OFF確認スクリプトは、現行ソースの`YNXClient`を`configs/ynx.yaml`で初期化する。入力はこの設定ファイルのみで、追加の設備入力や低レイヤAPIの直接呼び出しは行わない。
+
+利用者は実行前に設備周辺の安全を確認する。この確認はインターロックではない。スクリプトは次の順で処理する。
+
+1. 既存のlogger設定を使用して実行ログを出し、`YNXClient`を初期化する。
+2. `servo_on()`を呼び出し、成功時は返却された`status`と`timestamp`をログに記録する。`servo_on()`が失敗した場合（事前条件のエラー・通信途絶を含む）は自動で`servo_off()`を呼ばず、既存loggerで失敗を通知し、得られる場合は`status`と`timestamp`も記録してサーボ状態の確認を促し、異常終了する。
+3. ON成功後に3秒待機してから`servo_off()`を呼び出し、成功時は返却された`status`と`timestamp`をログに記録する。待機が中断された場合もOFFを試行し、異常終了する。OFFの失敗も既存loggerで通知し、得られる場合は`status`と`timestamp`を記録して異常終了する。
+4. 初期化後は、正常終了・失敗・中断のいずれの経路でも`close()`を呼び出す。ON、待機、OFFがすべて成功した場合のみ終了コード0とし、それ以外は非0で終了する。
+
+モック自動テストで、ON成功後の3秒待機とOFF、ON失敗時にOFFしないこと、待機中断時のOFF試行と異常終了、各失敗通知および接続解放を確認する。実機での手動確認は利用者が行い、実機操作を自動テストに含めない。既存の低レイヤ契約・コードは変更しない。YNXClientの入出力・設定・エラー契約は[Python API共通契約](./contracts/ynx-lib-api.md#今回のynxclient中レイヤ)に従う。
+
+### YNXClient：ガード付き増分移動
+
+`src/test_client/increment_move_check.py`を単独で直接起動し、現行ソースの`YNXClient`を`configs/ynx.yaml`で初期化する。YNXClientの`servo_on()` / `servo_off()`および増分移動Start・Set・Stopを使う。
+
+利用者は実行前にスクリプト内で位置種別を`PULSE`、`ANGLE`、`BASE`、`ROBOT`から1つ選び、その種別に対応する移動量を設定する。初期状態では位置種別と移動量を未設定とする。位置データの型・範囲・形状は[IncrementMove API契約](./contracts/ynx-increment-move-api.md#ynxclient増分移動set簡易api)に従い、浮動小数点の移動量は有限値のみ受け付ける。`increment_move_set.group_no`はStartとSetで共用し、Startの対象bitを作れる整数0〜31であることを接続前に検証する。位置種別・移動量と、選択したSetに必要なYAML設定の不備は理由をログして接続前に終了する。`aux`等のYAML設定は既存API契約に従い、同契約にない追加の値域制限を設けない。
+
+位置種別と使用メソッドの対応は`PULSE`→`set_increment_move_pulse`、`ANGLE`→`set_increment_move_angle`、`BASE`→`set_increment_move_base`、`ROBOT`→`set_increment_move_robot`とする。
+
+実行順は次のとおり。
+
+1. 設定を検証した後に`YNXClient`を初期化する。`servo_on()`で既存のREMOTE、アラーム、およびYAML設定のIO条件を確認し、条件不成立・取得失敗の事前確認で停止した場合はサーボ操作を行わない。
+2. サーボON成功後、YNXClientの`start_increment_move`を呼び出す。Start/Set/Stopは`status.code`が整数1の場合のみ成功とする。
+3. Start成功応答から有効なtask_noを得た場合、選択した1種類のYNXClient Setメソッドで同一の移動量を10回送る。Set開始同士は単調時計で4ms以上空ける。送信間隔にリアルタイム保証はない。Start/Setの詳細設定と`operation_timeout`はYAMLおよび既存API契約に従う。
+4. 有効なtask_noが確定した後は、全Set成功時もSet失敗・通信途絶・中断時もYNXClientの`stop_increment_move`を1回試す。その後、Stopの成否によらず`servo_off()`を1回試す。
+
+Start失敗または通信途絶・中断により有効なtask_noを確定できない場合はStopを呼ばず、サーボOFFを試みて状態不明を通知する。サーボON要求の通信途絶・中断時もサーボOFFを試み、状態不明を通知する。実際にサーボON要求を開始したかの識別は内部実装上の手段で行い、公開APIは変更しない。サーボON要求の不成功statusでは既存の[`src/test_service/increment_move_check.py`](../../src/test_service/increment_move_check.py)と同じくOFFを行わず、事前確認で停止した場合もサーボ操作を行わない。Set失敗時は残りのSetを中止する。各応答と失敗をログし、失敗後も必要なStop・OFF・接続終了を試みる。初期化後はすべての終了経路で`close()`を試みる。操作または接続終了に失敗した場合は非0、すべて成功した場合のみ0で終了する。利用者は実行前に設備と周囲の安全を確保する。
+
+実機を使わないモックで、位置種別・移動量・YAMLグループ番号の接続前検証、選択したSetメソッドの呼び出しと同一値10回の順序、フェイク単調時計による開始間隔、成功・status失敗・通信途絶・中断時のStop/OFF、事前確認失敗時にサーボ操作しないこと、接続解放および終了コードを検証する。実機確認は利用者が設備と周囲の安全を確保して手動で行う。
+
+### YNXClient：ロボット位置変数の実機確認
+
+このPythonクライアントAPI確認スクリプトは、現行ソースの`YNXClient`と既存の`configs/ynx.yaml`を使う。独立したバックエンド/APIサーバーおよびフロントエンドは設けず、AI開発には該当しない。既存の公開API契約・実装は変更しない。
+
+実行前に、利用者がスクリプト内で次の4種類それぞれの変数番号と位置データを個別に設定する。未設定値または既存契約に適合しない型・範囲の値があれば、その理由をログに出してYNXClient接続前に終了する。数値・座標の例値や設備固有の範囲は仕様で定めない。
+
+| 呼び出し順 | YNXClientメソッド | 位置データ |
+|---|---|---|
+| 1 | `set_robot_pos_pulse` | `list[int]`。各要素はboolを除くint32。要素数の追加制限は設けない。 |
+| 2 | `set_robot_pos_base` | `[x, y, z, rx, ry, rz]`順の6要素の`list[float]`。 |
+| 3 | `set_robot_pos_robot` | `[x, y, z, rx, ry, rz]`順の6要素の`list[float]`。 |
+| 4 | `set_robot_pos_tool` | `[x, y, z, rx, ry, rz]`順の6要素の`list[float]`。 |
+
+4つの変数番号はboolを除くint32とする。直交位置の各要素はint/boolを除くfloatとし、追加の値域制限は設けない。ツール番号、姿勢設定、冗長軸関連設定等は`configs/ynx.yaml`の設定を使用し、メソッド呼び出し時に上書きしない。4メソッドで使用するYAML設定も含め、必要な設定の有無と型・範囲を接続前に検証する。検証は[Variable API契約](./contracts/ynx-variable-api.md)および[Python API共通契約](./contracts/ynx-lib-api.md#ロボット位置変数の書き込み)に従う。設備に未作成のUSER変数は対象外とする。
+
+利用者は実機実行前に安全を確認し、承認後に手動で起動する。このスクリプトは位置変数を書き込むだけで、変数を読み戻さず、書き込み値を戻さず、サーボ操作やロボット移動を行わない。
+
+各呼び出し成功時は返却された`status`と`timestamp`をloggerで表示する。例外・失敗時は理由をloggerで表示し、得られる`status`・`timestamp`も記録する。最初の失敗で後続の書き込みを中止する。通信途絶・timeout時は書き込み結果が不明な可能性を通知し、自動再試行はしない。YNXClient初期化後は`finally`等で接続を終了する。4呼び出しと接続終了がすべて成功した場合のみ終了コード0とし、それ以外（接続終了失敗を含む）は非0とする。
+
+実機を使わないモックテストで、4種類の値および使用するYAML設定の事前検証と接続前停止、呼び出し順・引数、失敗・中断時の後続停止、ログ対象、接続解放および終了コードを確認する。実機通信は自動テストに含めず、実機確認は利用者が安全確認後に行う。
+
 ## 出力・エラー・ログ
 
 - IO、ModeGet、RealtimeMonitor、Variable、SystemInfoの5スクリプトは、各API呼び出しの直後に応答を[共通応答仕様](./low-level-response-interface-spec.md)に示す順序で`status`、`timestamp`、各RPC固有フィールドに分割代入し、API名・応答型名と、各フィールドの公開型・名前・値を個別に直接`logger.info`で出力する。公開型は同仕様の型を示し、実行時の値の型だけで代用しない。ストリームではストリーム自体ではなく各受信応答を分割代入し、その都度同様に出力する。汎用`_display`は使わない。既存loggerが画面とログへ出力するため、`print`や標準出力への個別出力は不要。ServoPowerControlとJobControlの出力要件は各専用節に従う。
@@ -203,6 +258,9 @@ Setはコントローラーの変数を書き換える。位置変数の書き�
 - AlarmControlはRCSClientをモックし、3 RPCの直接呼び出し、timeout=5秒、設定値の伝達、取得・クリア・設定の順序を確認する。入力不備・gRPC失敗・成功以外のstatusで後続操作が実行されないこと、終了・エラー・中断時に接続を閉じること、結果とstatusの表示を確認する。
 - 実機での最終確認と結果判定は利用者が手動で行う。
 - ServoPowerControlは、専用節に記載した呼び出し順、3秒待機後のOFF、ON失敗時にOFFしないこと、待機中断時のOFF試行、OFF失敗時の非0終了、接続解放をモックで検証する。実機APIは自動テストで呼び出さない。
+- YNXClientの実機サーボON/OFF確認は、専用節に記載したソース利用・設定、呼び出し順、3秒待機、ON失敗時のOFF抑止、待機中断時のOFF試行、失敗通知と接続解放をモックで検証し、実機での確認は利用者が手動で行う。
+- YNXClientによる増分移動は、位置種別・移動量・YAMLグループ番号の接続前検証、選択したメソッドで同一値を10回送ること、Start/Set/Stopとサーボ操作の順序、フェイク単調時計によるSet開始間隔、失敗・通信途絶・中断ごとのStop/OFF条件、ログ、接続解放および終了コードをモックで検証する。実機APIは自動テストで呼び出さず、実機確認は利用者が設備と周囲の安全を確保して手動で行う。
+- YNXClientのロボット位置変数確認は、専用節に記載した4種類の事前設定と接続前検証、呼び出し順・引数、失敗時の後続停止、結果・失敗理由のログ、接続解放、終了コードをモックで検証する。実機APIは自動テストで呼び出さず、実機での確認は利用者が安全確認後に行う。
 - JobControlは、専用節に記載した設定検証、呼び出し順、0.3秒以上の開始後待機、完了status、完了後3秒待機とOFF、未完了時にOFFしないこと、OFF失敗・中断時の動作、接続解放をモックで検証する。実機APIは自動テストで呼び出さない。
 - IncrementMoveは専用節に記載した設定・ガード・送信間隔と全終了経路をモックで検証し、実機APIは自動テストで呼び出さない。
 - MotionControl / TargetControlは専用節に記載した3点登録・確認と正常時および異常時の後始末をモックで検証し、実機APIは自動テストで呼び出さない。

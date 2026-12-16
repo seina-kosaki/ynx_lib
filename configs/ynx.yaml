@@ -1,0 +1,50 @@
+# 各RPCの通信タイムアウト（秒）
+rpc_timeout_seconds: 5
+servo:
+  # REMOTEモードの再確認間隔（秒）
+  remote_poll_interval_seconds: 1
+  # サーボON前に確認するIOアドレスと期待値
+  io_conditions:
+    80053: 1
+  # 待機を有効にする場合の最大待機時間（秒）
+  # remote_wait_timeout_seconds: 30
+
+robot_pos_variable:
+  # ロボット位置変数に設定するツール番号
+  tool_no: 0
+  # USER座標で必要なユーザーフレーム番号
+  # frame_aux_no: 0
+  # 冗長軸を使用する場合はtrueにする
+  use_redundant_axis: false
+  # 冗長軸使用時のaux値
+  # aux: 0.0
+  # 直交位置の既定姿勢。設備に合わせて設定する
+  pos_config:
+    side: FRONT
+    elbow: UPPER
+    flip: NO_FLIP
+    r180: LESS_THAN_180
+    t180: LESS_THAN_180
+    s180: LESS_THAN_180
+    ex1: false
+    ex2: false
+
+increment_move_set:
+  # 単一制御グループの番号と使用するツール番号
+  group_no: 0
+  tool_no: 0
+  # コントローラーに渡す動作タイムアウト（通信タイムアウトとは別）
+  operation_timeout: 1000
+  # 冗長軸使用時はtrueにし、auxを設備に合わせる
+  use_redundant_axis: false
+  aux: 0.0
+  # 直交増分移動の既定姿勢。設備に合わせて設定する
+  pos_config:
+    side: FRONT
+    elbow: UPPER
+    flip: NO_FLIP
+    r180: LESS_THAN_180
+    t180: LESS_THAN_180
+    s180: LESS_THAN_180
+    ex1: false
+    ex2: false

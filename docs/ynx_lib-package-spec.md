@@ -11,6 +11,20 @@ YNXコントローラーを操作するPythonライブラリ `ynx_lib` をwheel�
 - バックエンド/API: 独立HTTPサーバー/APIはNo。PythonパッケージAPIはYes（Python）
 - AI開発: No（学習・評価・推論はいずれも対象外）
 
+## 今回の中レイヤ
+
+今回の対象は、`YNXClient`の初期化、実装済み11サービスへの直接アクセス、サーボON/OFF、ジョブ開始・完了待ち、ロボット位置変数の書き込み、および増分移動の単一制御グループSet簡易APIとする。
+使用方法、YAML設定、事前確認、戻り値と受け入れ条件は[Python API共通契約](./contracts/ynx-lib-api.md#今回のynxclient中レイヤ)に従う。ジョブ開始・完了待ちの公開API契約は[ジョブ開始・完了待ち](./contracts/ynx-lib-api.md#ジョブ開始完了待ち)を参照する。
+増分移動Set簡易APIの詳細は[IncrementMove API契約](./contracts/ynx-increment-move-api.md#ynxclient増分移動set簡易api)を参照する。低レベルIncrementMove APIと複数グループSetの契約は同契約書の既存定義に従う。
+中レイヤ自体は低レイヤのAPIと契約を変更しない。別途合意した位置取得応答の変更は[応答設計仕様](./low-level-response-interface-spec.md)および[Monitor](./contracts/ynx-monitor-api.md)・[Variable](./contracts/ynx-variable-api.md)契約に従う。
+
+その他の中レイヤ機能と共有メモリは今回の対象外とする。
+`rc_manager.py`と`rc_variable.py`は最終的に削除し、旧APIとの互換性は設けないが、今回の中レイヤ実装だけで直ちに削除することは要求しない。
+
+今後の中レイヤ公開メソッドの戻り値の型と型補完は[Python API共通契約](./contracts/ynx-lib-api.md#中レイヤ公開メソッドの型補完)に従う。
+
+今後、中レイヤに機能を追加する際は責務ごとにクラスを分け、`YNXClient`で接続を共有する既存構成と、サーボ・ジョブの内部責務分割を維持する。責務の切り分けが不明な場合は実装前にユーザーへ確認する。関数ごとのクラス化や新しい外部APIの追加を一律に求めない。
+
 ## パッケージ要件
 
 - 配布形式: wheel
@@ -358,14 +372,16 @@ protobuf固有のフィールド名は、公開Python引数がより自然な場
 ### 位置型群
 
 **PulsePos / AxesPos:**
-- `pos` 属性は素のリスト形式（int または float）で返す。
+- 入力型の`pos` 属性は素のリスト形式（int または float）。
 - 軸の順序は protobuf 定義に従う。軸名 (S/L/U/R/B/T) との対応は利用側で行う。
 
 **CartesianPos:**
 - `pos` 属性は常に6要素リスト `[x, y, z, rx, ry, rz]`で提供される。
-- 内部的には protobuf の Frame（Point + Euler）で構造化されるが、平坦化して返す。
+- 入力時は protobuf の Frame（Point + Euler）に展開する。
 - `aux` は補助情報（float）。常に設定。
 - `pos_config` は位置設定。常に設定。
+
+Monitor・Variableの位置取得結果は上記の入力型ではなく直接`position`リストと、対象に応じた`info`を返す。詳細は[応答設計仕様](./low-level-response-interface-spec.md#rpcごとの属性型分割代入順)に従う。
 
 **PosConfig:**
 - `side`, `elbow`, `flip`: 各々独立した enum。未知値は int で返す。
@@ -475,12 +491,12 @@ client.workflows.variables.set(
 ```python
 # 反復処理
 for response in client.monitor.get_pulse_stream(group_no=1, rate=50.0):
-    print(response.pulse_pos.pos)
+    print(response.position)
     
 # with 文での自動終了
 with client.monitor.get_pulse_stream(group_no=1, rate=50.0) as stream:
     for response in stream:
-        print(response.pulse_pos.pos)
+        print(response.position)
         if should_stop:
             stream.cancel()
             break
@@ -503,8 +519,7 @@ class GetAlarmErrorResponse(NamedTuple):
 ```
 
 応答データは、利用者が意味のある値を少ない段数で取得できる形で公開する。
-単一の論理データ（例: 直交位置）はレスポンス直下の独自型フィールドとして公開し、
-その独自型は利用に必要な軸・座標を直接公開する。
+位置取得では座標リストをレスポンス直下の`position`として公開し、付加情報がある場合は`info`として公開する。
 複数の独立した結果（例: `errors`と`alarms`）はレスポンス直下の名前付きフィールドとする。
 メーカーprotobufのメッセージ階層やフィールド階層をそのまま公開型へ複製してはならない。
 
