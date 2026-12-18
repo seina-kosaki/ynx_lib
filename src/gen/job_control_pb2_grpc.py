@@ -2,7 +2,7 @@
 """Client and server classes corresponding to protobuf-defined services."""
 import grpc
 
-from gen import job_control_pb2 as rcs_dot_v1_dot_job__control__pb2
+from . import job_control_pb2 as rcs_dot_v1_dot_job__control__pb2
 
 
 class JobControlServiceStub(object):

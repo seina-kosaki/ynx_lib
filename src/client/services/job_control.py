@@ -1,14 +1,10 @@
-import os
-import sys
 from dataclasses import dataclass
 from typing import NamedTuple
 from typing import Any
 
 import grpc
 
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-
-from gen import job_control_pb2, job_control_pb2_grpc
+from ...gen import job_control_pb2, job_control_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
 from ..types.common import APIResponse, StatusCode
@@ -96,7 +92,7 @@ class JobControlAPI:
         Args:
             channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
         """
-        self.stub = job_control_pb2_grpc.JobControlServiceStub(channel)
+        self.stub: job_control_pb2_grpc.JobControlServiceStub = job_control_pb2_grpc.JobControlServiceStub(channel)
 
     def start_job(
         self, job_name: str, line_no: int = 0, timeout: float | None = None

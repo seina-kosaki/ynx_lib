@@ -1,14 +1,9 @@
-import os
-import sys
 from dataclasses import dataclass
 from typing import NamedTuple
 
 import grpc
 
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-
-from gen import motion_api_pb2, motion_api_pb2_grpc
-
+from ...gen import motion_api_pb2, motion_api_pb2_grpc
 from ..exceptions import YNXTransportError, YNXValidationError
 from ..types.common import APIResponse, StatusCode
 
@@ -86,7 +81,7 @@ class MotionControlAPI:
             channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
 
         """
-        self.stub = motion_api_pb2_grpc.MotionControlServiceStub(channel)
+        self.stub: motion_api_pb2_grpc.MotionControlServiceStub = motion_api_pb2_grpc.MotionControlServiceStub(channel)
 
     def start_motion(self, timeout: float | None = None) -> StartMotionResponse:
         """キュー内のターゲットに向けた動作を開始する。

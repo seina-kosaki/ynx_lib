@@ -7,7 +7,7 @@ import grpc
 import pytest
 import yaml
 
-from gen import motion_api_pb2, timestamp_pb2
+from src.gen import motion_api_pb2, timestamp_pb2
 from src.client import ynx_client
 from src.client.exceptions import YNXTransportError, YNXValidationError
 from src.client.services.increment_move import IncrementMoveAPI
@@ -19,6 +19,9 @@ from src.client.types.position import PositionType
 def setup(tmp_path, monkeypatch):
     source = Path(__file__).resolve().parents[2] / "configs" / "ynx.yaml"
     config = yaml.safe_load(source.read_text(encoding="utf-8"))
+    # configs/ynx.yamlは実機確認用の設備依存設定である。単体テストは契約のYAML例
+    # （docs/contracts/ynx-lib-api.md）と同じくframe_aux_no未設定を前提とする。
+    config["robot"].pop("frame_aux_no", None)
     increment = object.__new__(IncrementMoveAPI)
     increment.stub = Mock()
     increment.stub.SetIncrementMove.return_value = motion_api_pb2.SetIncrementMoveResponse(

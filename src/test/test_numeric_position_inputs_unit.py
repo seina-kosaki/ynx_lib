@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-from gen import motion_api_pb2, variable_api_pb2
+from src.gen import motion_api_pb2, variable_api_pb2
 from src.client import ynx_client
 from src.client.exceptions import YNXValidationError
 from src.client.services.increment_move import IncrementMoveAPI, IncrementMoveGroup

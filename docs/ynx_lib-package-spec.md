@@ -18,7 +18,7 @@ YNXコントローラーを操作するPythonライブラリ `ynx_lib` をwheel�
 増分移動Set簡易APIの詳細は[IncrementMove API契約](./contracts/ynx-increment-move-api.md#ynxclient増分移動set簡易api)を参照する。低レベルIncrementMove APIと複数グループSetの契約は同契約書の既存定義に従う。
 中レイヤ自体は低レイヤのAPIと契約を変更しない。別途合意した位置取得応答の変更は[応答設計仕様](./low-level-response-interface-spec.md)および[Monitor](./contracts/ynx-monitor-api.md)・[Variable](./contracts/ynx-variable-api.md)契約に従う。
 
-`YNXClient`はファサードとして機能別責務へ委譲し、公開操作は`client.method(...)`形式とする。共有接続と既存の`*_service`属性を維持し、機能別namespaceは追加しない。BasePos・StationPosおよびAlarmのset操作は中レイヤに追加せず、低レイヤは引き続き利用できる。公開名の変更は破壊的変更であり、対象と移行先は[中レイヤAPIガイド](./mid-level-api.md)を参照する。
+`YNXClient`はファサードとして機能別責務へ委譲し、公開操作は`client.method(...)`形式とする。共有接続と既存の`*_service`属性を維持し、機能別namespaceは追加しない。BasePos・StationPosおよびAlarmのset操作は中レイヤに追加せず、低レイヤは引き続き利用できる。公開名の変更は破壊的変更であり、対象と移行先は[中レイヤ公開メソッドの型補完](./contracts/ynx-lib-api.md#中レイヤ公開メソッドの型補完)を参照する。
 
 その他の中レイヤ機能と共有メモリは今回の対象外とする。
 パッケージ化にあたり、`rc_manager.py`と`rc_variable.py`を削除し、旧APIとの互換性は設けない。
@@ -31,17 +31,107 @@ YNXコントローラーを操作するPythonライブラリ `ynx_lib` をwheel�
 
 ## パッケージ要件
 
-- 配布形式: wheel
+### 配布物
+
+- 配布形式: Cythonによるbinary wheel（ソース秘匿）。sdistは作成しない。
 - 配布名: `ynx_lib`
 - Python import名: `ynx_lib`
-- 対応Python: 3.10〜3.12
-- 開発時の確認済み依存: `grpcio==1.46.0`、`grpcio-tools==1.46.0`
-- 利用時に必要なgRPC・protobufバージョン: 実装時の互換性検証後に確定する
-- 型情報: wheelに `py.typed` と対応する `.pyi` を含める
+- 初期バージョン: `0.1.0`（`build_profiles.py`に静的記載する。現状の`0.0.0`から変更）
 - バージョン方式: セマンティックバージョニング
+- 対応Python: `>=3.10,<3.13`
+- 対象wheel: 次の6種
+
+  | OS | アーキテクチャ | Python |
+  |---|---|---|
+  | Windows | x64 | 3.10 / 3.11 / 3.12 |
+  | Linux | x64 | 3.10 / 3.11 / 3.12 |
+
+- Linux wheel: Ubuntu 22.04でビルドし、プラットフォームタグは`linux_x86_64`のままとする（manylinux化しない）。
+- 実行時依存: `grpcio`、`protobuf`、`PyYAML`（いずれもバージョン指定なし）。`grpcio-tools`は含めない。
+- ライセンス: 社内専用。classifierは`License :: Other/Proprietary License`とし、LICENSEファイルは置かない。
+- 型情報: wheelに`ynx_lib/py.typed`と`.pyi`を同梱する。
 - TLS: 初期版では利用しない
 
-`grpcio-tools`はstub再生成や開発時にのみ使用し、利用者の実行環境には必須として含めない。
+開発時の確認済みバージョンは`grpcio==1.46.0`、stub再生成用は`grpcio-tools==1.46.0`とする。`grpcio-tools`はstub再生成や開発時にのみ使用し、利用者の実行環境には含めない。
+
+wheelの収録対象:
+
+| 区分 | 対象 | 収録形式 |
+|---|---|---|
+| Cython化 | `src/client/`配下の`.py`（`__init__.py`を除く） | 拡張モジュールのみ（`.py`ソースは含めない） |
+| `.py`のまま同梱 | 各パッケージの`__init__.py`、`src/gen/*_pb2*.py` | `.py` |
+| 型情報 | `py.typed`、ビルド時に生成した`.pyi` | そのまま |
+| 除外 | `src/test`、`src/test_client`、`src/test_service`、`src/logger_setup.py`、`src/logging_config.py`、`configs/ynx.yaml` | 収録しない |
+
+### 公開API（ルートexport）
+
+ルート`ynx_lib`から次をexportする。
+
+- `YNXClient`、`YNXError`、`RCSClient`
+- `src/client/exceptions.py`で定義する公開例外クラス（現行: `YNXClientError`、`YNXTransportError`、`YNXValidationError`）
+- `src/client/types/`の公開型（先頭`_`の非公開モジュール・名前を除く）
+
+protobuf型と非公開helperはルートexportに含めない。
+
+### ソース修正要件
+
+- ソース配置は現状維持とする。`src/__init__.py`、`src/client/`、`src/gen/`を、`build_wheel.py`がビルド時に`ynx_lib/`配下へ組み替える。
+- `src/client/services/`の`sys.path.append`を撤廃し、genの参照をパッケージ内の`gen`（wheelでは`ynx_lib.gen`）への相対importにする。`client/services/`のモジュールから`ynx_lib.gen`を指す相対importは`from ...gen import ...`となる。
+- `src/gen/`内の`from gen import X`を`from . import X`に変更する。
+- `src/client/types/_position_conversion.py`のgen参照も同様に相対import（`from ...gen import ...`）にする。
+- `sys.path`を書き換えるコードを残さない。
+- protocでstubを再生成した後に、`src/gen/`のimportを上記の相対import形式へ自動で書き換えるスクリプトを用意する。
+- 公開APIの属性・変数に型注釈を補い、生成した`.pyi`の公開部分に`Incomplete`が残らないようにする。ビルド時に検査する。
+
+### ビルド
+
+- 既存の`build_wheel.py`と`build_profiles.py`を継続利用する。
+- `build_profiles.py`のプロファイルは`ynx-lib`のみとする（`async-data-layer`プロファイルは削除済み）。`build_wheel.py`の既定`--target all`では`ynx-lib`のみをビルドする。
+- `build_profiles.py`の`ynx-lib`プロファイルを次のとおり変更する。
+  - `default_build_mode=BuildMode.BINARY`
+  - `version="0.1.0"`
+  - `make_py_typed=True`
+- `.pyi`はビルド時にmypyの`stubgen --include-docstrings`で`src/client/`配下のモジュールから自動生成し、wheelに同梱する。生成した`.pyi`はリポジトリにコミットしない。注釈のない属性は`Incomplete`として生成されるため、前節の型注釈で解消する。
+
+### 開発・検証環境（venv）
+
+`C:\work\ynx_lib\venv`配下に次の3環境を置き、各環境に`pyproject.toml`と`uv.lock`を持たせる。現状の他プロジェクトからのコピーを置き換える。リポジトリルートには`pyproject.toml`を作らない。
+
+| 環境 | 用途 | 内容 |
+|---|---|---|
+| `venv/build_env` | wheelビルド | setuptools、wheel、cython、mypy（stubgen） |
+| `venv/test_env` | 開発時の実行・単体テスト | grpcio、protobuf、PyYAML、pytest。pytestの`testpaths`を`src/test`に限定し、実機テスト`tests/`は対象外とする |
+| `venv/ynx_lib_env` | パッケージ化後の動作確認 | distのwheelをpath参照でインストールし、importと型（mypy）を確認する |
+
+`.github/workflows/tests.yml`は`venv/test_env`を使うよう修正する。
+
+### CI・公開
+
+`azure-pipelines.yaml`をasync-data-layer用からynx_lib用に書き換える。
+
+- `main`ブランチとPR: ビルドとテストのみ行い、公開しない。
+- `v*`タグ: ビルド・テストに加えて次を各1回公開する。
+  - wheel: twineでAzure Artifacts `AGRI_SYSTEM/agkaia-shared-packages`へ公開する。
+  - 利用者向け文書: Universal Packageとして`AGRI_SYSTEM/agkaia-shared-api-reference`へ、パッケージ名`ynx-lib-docs`、wheelと同じバージョンで公開する。
+
+### 利用者向け文書（ynx-lib-docs）
+
+`ynx-lib-docs`の内容は次とする。
+
+| ファイル | 内容 |
+|---|---|
+| `README.md` | インストール手順と設定YAMLのサンプルを記載する |
+| `docs/mid-level-api.md` | 中レイヤAPIガイド |
+| `docs/low-level-api.md` | 低レイヤAPIガイド |
+| `API_INDEX.md` | `.pyi`から公開クラス・メソッドのシグネチャとdocstringを自動生成する |
+
+- 開発用の契約書（`docs/contracts/`）と応答仕様（`docs/low-level-response-interface-spec.md`）は公開しない。
+- 公開するガイドから契約書等へのリンクは、`API_INDEX.md`の該当箇所への参照に置き換える。ガイド単体で説明が不足する箇所は本文に追記する。
+- `API_INDEX.md`のモジュール・クラス・関数の各見出しの直前行に明示アンカー`<a id="..."></a>`を付与する。IDはドット区切りのモジュール名の`.`を`-`に置換して次の形式とする。同一IDが重複する場合（`@overload`等）は2つ目以降に`-2`、`-3`…を付ける。
+  - モジュール: `module-<モジュール>`（例: `module-ynx_lib-client-rcs_client`）
+  - クラス: `class-<モジュール>-<クラス名>`（例: `class-ynx_lib-client-rcs_client-RCSClient`）
+  - 関数: `function-<モジュール>-<関数名>`
+- README、`low-level-api.md`、`mid-level-api.md`の本文更新は実装工程で行う。
 
 ## 接続仕様
 
@@ -141,15 +231,10 @@ ynx_client.wait_job_end()
 | `workflows.motion` | モーションの組み合わせ処理 |
 | `workflows.variables` | 型付き変数の読み書き |
 
-ルートモジュールからは、よく使う型とクライアントを公開する。
+ルートモジュールからは、クライアント、例外および公開型を公開する。対象は[公開API（ルートexport）](#公開apiルートexport)に従う。
 
 ```python
-from ynx_lib import (
-    RCSClient,
-    CartesianPosition,
-    PulsePosition,
-    TypedVariable,
-)
+from ynx_lib import RCSClient, YNXClient, YNXError
 ```
 
 ## メーカーRPCの公開範囲
@@ -180,7 +265,7 @@ from ynx_lib import (
 
 今回の対象は実装済み11サービスの`RCSClient`への統合と、[Monitor契約](./contracts/ynx-monitor-api.md)に定める入力条件の変更とする。旧クライアントとの互換性は不要とする。対象属性、見送り対象および受け入れ条件は[Python API共通契約](./contracts/ynx-lib-api.md#今回のrcsclient統合)に従う。
 
-FileAccess低レイヤー、ワークフロー、wheel、ルートexportおよび型情報の整備は後続工程に行う。パッケージ全体としての公開・配布目標は維持する。
+FileAccess低レイヤーとワークフローは後続工程に行う。wheel、ルートexportおよび型情報は[パッケージ要件](#パッケージ要件)に従って整備する。パッケージ全体としての公開・配布目標は維持する。
 
 ## サービス実装工程（共通規約）
 
@@ -189,8 +274,8 @@ FileAccess低レイヤー、ワークフロー、wheel、ルートexportおよ�
 1. **根拠確認と契約確定:** [リファレンスマニュアル](../HW2481228_service_markdown/リファレンスマニュアル.md)で対象サービスの該当RPCとリンク先のデータ定義を確認し、対応するprotobuf定義とgRPC stubを`src/gen/`で照合する。参照先の欠落や資料間の不一致がある場合は推測せず、契約の確定と実装を止めて確認する。
 2. **実装開始ゲート:** 当該サービスの全stub RPCについて、契約書に入出力、必須/optional、公開型、根拠のある型・範囲、出力属性、status/timestamp、受入条件が確定してから実装する。API契約とコードを変更する場合は同じ変更内で整合させる。
 3. **責務と配置:** `src/client/rcs_client.py` は接続管理とサービスAPI属性を担う。サービス実装は `src/client/services/<service>.py` に置き、AlarmControlは `alarm_control.py`、IOは `io.py` とする。`src/client/types/common.py` には複数サービスで共有する型だけを置き、サービス固有型・helper・変換はサービス実装モジュールに内包する。複数サービスで共有するドメイン型は `types/position.py` 等の型別モジュールに置く。
-4. **公開APIと型情報:** `src/gen/` の全stub RPCをサービスAPIとして公開し、protobuf型を利用者向け引数・戻り値・互換exportから露出しない。公開型・シグネチャの変更時は `py.typed`、対応する `.pyi`、ルート公開exportを同期する。ただし今回のRCSClient統合では型情報とルートexportを後続工程に行う。既に利用されている旧import経路の移動では必要最小限の互換shimを残してよいが、protobuf再exportは禁止する。非公開helperはstub・ルートexportに含めない。外部APIを変えない純粋な内部ファイル分割は契約変更を伴わない。
-5. **テストと受入ゲート:** 新規ロジックにはRPC単位のモックテストを設け、正常系、適用される範囲の境界値・範囲外、型不一致、controller status失敗、通信失敗を確認する。streamがあるRPCは反復処理、cancel()メソッド、with コンテキストマネージャー、失敗 status の yield、通信エラー時の YNXTransportError 送出を確認する。これらの単体テストはCI対象とする。実機確認は手動で安全に行い、実機操作を伴うテストを一般自動テストには含めない。契約との一致、テスト、公開型情報の同期を確認してサービスを受け入れる。ただし今回のRCSClient統合の型情報とルートexportは前述の時期に従う。
+4. **公開APIと型情報:** `src/gen/` の全stub RPCをサービスAPIとして公開し、protobuf型を利用者向け引数・戻り値・互換exportから露出しない。公開型・シグネチャの変更時は `py.typed`、対応する `.pyi`、ルート公開exportを同期する。`.pyi`はビルド時に生成し、ルートexportは[公開API（ルートexport）](#公開apiルートexport)に従う。既に利用されている旧import経路の移動では必要最小限の互換shimを残してよいが、protobuf再exportは禁止する。非公開helperはstub・ルートexportに含めない。外部APIを変えない純粋な内部ファイル分割は契約変更を伴わない。
+5. **テストと受入ゲート:** 新規ロジックにはRPC単位のモックテストを設け、正常系、適用される範囲の境界値・範囲外、型不一致、controller status失敗、通信失敗を確認する。streamがあるRPCは反復処理、cancel()メソッド、with コンテキストマネージャー、失敗 status の yield、通信エラー時の YNXTransportError 送出を確認する。これらの単体テストはCI対象とする。実機確認は手動で安全に行い、実機操作を伴うテストを一般自動テストには含めない。契約との一致、テスト、公開型情報の同期を確認してサービスを受け入れる。
 
 ## サービス別引数規約
 
@@ -390,7 +475,7 @@ Monitor・Variableの位置取得結果は上記の入力型ではなく直接`p
 - `ex1`, `ex2`: 拡張フラグ（bool）。
 
 公開型は最初から完全ではなく、参照するメーカー定義または利用要件を実装した時点で随時追加する。
-型追加時は、実装、`.pyi`、ルート公開シンボル、対応するテストを同じ変更に含める。ただし今回のRCSClient統合の型情報とルートexportは前述の時期に従う。
+型追加時は、実装、型注釈（生成`.pyi`に`Incomplete`を残さない）、ルート公開シンボル、対応するテストを同じ変更に含める。
 現状の型一覧を網羅した仕様として扱わず、新規RPC・データ構造・列挙の追加時に更新する.
 
 ## TypedVariable
@@ -542,26 +627,36 @@ statusの扱いは次とする。
 
 ## パッケージ構造
 
+リポジトリのソース配置（現状維持）と、`build_wheel.py`がビルド時に組み替えるwheel内の配置は次のとおり。
+
+| ソース | wheel内 | 責務 |
+|---|---|---|
+| `src/__init__.py` | `ynx_lib/__init__.py` | ルートexport |
+| `src/client/rcs_client.py` | `ynx_lib/client/rcs_client` | 低レイヤ`RCSClient`。接続管理とサービス属性 |
+| `src/client/ynx_client.py`、`src/client/_*_operations.py` | `ynx_lib/client/` | 中レイヤ`YNXClient`と機能別の内部責務 |
+| `src/client/exceptions.py` | `ynx_lib/client/exceptions` | 公開例外 |
+| `src/client/services/` | `ynx_lib/client/services/` | メーカーRPCのサービスAPI。protobufと公開型の変換 |
+| `src/client/types/` | `ynx_lib/client/types/` | 利用者向け公開型 |
+| `src/gen/` | `ynx_lib/gen/` | メーカー提供のprotobuf・gRPC stub（`.py`のまま） |
+| — | `ynx_lib/py.typed` | 型情報を提供するパッケージの目印 |
+
 ```text
 ynx_lib/
 ├── __init__.py
-├── client.py
-├── exceptions.py
-├── types/
-├── converters/
-├── services/
-├── workflows/
-└── py.typed
+├── py.typed
+├── client/
+│   ├── __init__.py
+│   ├── <module>.<拡張子>   # Cython拡張モジュール
+│   ├── <module>.pyi
+│   ├── services/            # 同上（__init__.py、拡張モジュール、.pyi）
+│   └── types/               # 同上（__init__.py、拡張モジュール、.pyi）
+└── gen/
+    ├── __init__.py
+    └── *_pb2*.py
 ```
 
-- `client.py`: 接続ライフサイクル、公開属性、既定コンテキスト
-- `types/`: 利用者向け公開型
-- `converters/`: protobufから公開型への変換
-- `services/`: メーカーRPCの薄いラッパー
-- `workflows/`: 複数RPCを組み合わせる任意機能
-- `.pyi`: 公開シグネチャと型補完
-
-protobuf型は`converters/`と内部サービス実装からのみ参照し、利用者へ再公開しない。
+- wheel最上位には`ynx_lib/`のみを置き、`gen`、`src`、`test*`を置かない。
+- protobuf型はサービス実装と内部変換からのみ参照し、利用者へ再公開しない。
 
 ## rc_variable.pyとrc_manager.py
 
@@ -588,10 +683,24 @@ protobuf型は`converters/`と内部サービス実装からのみ参照し、�
 - プロジェクト固有の変数定義、設定、ローカルキャッシュを含めない。
 - メーカーprotobuf型をルート公開しない。
 
-## 未解決事項
+### パッケージ化の受け入れ条件
 
-- protobufランタイムと確認済み`grpcio==1.46.0`の互換バージョン
-- wheelの初期バージョンと配布メタデータ名
+- 対象6種（Windows x64 / Linux x64 × Python 3.10/3.11/3.12）のbinary wheelが生成される。
+- 各環境の新規venv（`venv/ynx_lib_env`）でwheelをインストールし、実機接続なしで`from ynx_lib import RCSClient, YNXClient, YNXError`が成功する。
+- wheelに`ynx_lib/py.typed`と`.pyi`を含む。
+- wheelの`ynx_lib/client/`配下は、`__init__.py`を除き`.py`ソースを含まず、拡張モジュールのみである。
+- wheelの最上位に`gen`、`src`、`test*`を含まない。
+- `sys.path`を書き換えるコードが残っていない。
+- wheelメタデータの依存が`grpcio`、`protobuf`、`PyYAML`のみであり、`grpcio-tools`を含まない。
+- 公開部分の`.pyi`に`Incomplete`が残っていない。
+- `venv/test_env`で`src/test`の単体テストが成功し、実機テスト（`tests/`）は実行されない。
+- mypyがインストール済み`ynx_lib`の型を認識する。
+- パイプラインは`main`とPRではビルド・テストのみ行い、`v*`タグ時のみwheelと`ynx-lib-docs`を各1回公開する。
+
+## 後続の検討事項（パッケージ化の対象外）
+
+以下はパッケージ化の要件・受け入れ条件に影響しない既存の検討事項であり、本パッケージ化では扱わない。
+
 - 各RPCの未登録または未確認status一覧
 - ストリームのキャンセル、再接続、バックプレッシャー仕様
 - 複数コントローラーインスタンス間で接続チャネルを共有するか

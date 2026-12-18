@@ -1,3 +1,4 @@
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
@@ -94,14 +95,14 @@ def test_replaced_services_are_resolved_at_each_use(clients, monkeypatch):
     jobs_wait.wait_for_job_end.return_value = response(timestamp=789)
     client.mode_service = mode
     client.jobs_service = jobs_start
-    monkeypatch.setattr(ynx_client.time, "monotonic", lambda: 10)
-    monkeypatch.setattr(ynx_client.time, "sleep", Mock())
+    monkeypatch.setattr(time, "monotonic", lambda: 10)
+    monkeypatch.setattr(time, "sleep", Mock())
 
     assert client.servo_on() == (OK, 123)
     assert client.servo_off() == (OK, 456)
     assert client.start_job("sample", 2) == (OK, 123)
     client.jobs_service = jobs_wait
-    monkeypatch.setattr(ynx_client.time, "monotonic", lambda: 11)
+    monkeypatch.setattr(time, "monotonic", lambda: 11)
     assert client.wait_job_end(3, 4, 2.5) == (OK, 789)
     mode.get_mode.assert_called_once_with(timeout=5)
     alarms.get_alarm_error.assert_called_once_with(timeout=5)
@@ -134,8 +135,8 @@ def test_independent_connections_and_job_deadlines(clients, monkeypatch):
         sleeps.append(seconds)
         clock[0] += seconds
 
-    monkeypatch.setattr(ynx_client.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(ynx_client.time, "sleep", sleep)
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", sleep)
     first.start_job("first")
     clock[0] = 0.1
     second.wait_job_end(1)

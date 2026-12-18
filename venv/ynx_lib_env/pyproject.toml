@@ -1,0 +1,12 @@
+[project]
+name = "ynx-lib-env"
+version = "0.1.0"
+description = "ynx_lib packaged wheel verification environment"
+requires-python = ">=3.10,<3.11"
+dependencies = [
+    "ynx_lib",
+    "mypy",
+]
+
+[tool.uv.sources]
+ynx_lib = { path = "../../dist/ynx-lib/binary/ynx_lib-0.1.0-cp310-cp310-win_amd64.whl" }

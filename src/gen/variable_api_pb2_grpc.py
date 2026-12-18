@@ -2,7 +2,7 @@
 """Client and server classes corresponding to protobuf-defined services."""
 import grpc
 
-from gen import variable_api_pb2 as rcs_dot_v1_dot_variable__api__pb2
+from . import variable_api_pb2 as rcs_dot_v1_dot_variable__api__pb2
 
 
 class VariableServiceStub(object):

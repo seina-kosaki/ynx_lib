@@ -14,7 +14,7 @@ from src.client.types.position import (
     CartesianPos, PosConfig, PosConfigAngle180, PosConfigElbow, PosConfigFlip,
     PosConfigSide, PositionType, PulsePos,
 )
-from gen import timestamp_pb2, variable_api_pb2
+from src.gen import timestamp_pb2, variable_api_pb2
 
 
 KINDS = [
@@ -58,7 +58,7 @@ def _pb_response(rpc, value, status=1):
     if value is not None:
         kwargs["value"] = value
     elif rpc.startswith("Get") and "PosVariable" in rpc:
-        from gen import position_types_pb2
+        from src.gen import position_types_pb2
         kwargs["pulse"] = position_types_pb2.PulsePos(pos=[1, -2])
     return getattr(variable_api_pb2, f"{rpc}Response")(**kwargs)
 

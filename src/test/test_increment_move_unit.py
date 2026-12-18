@@ -13,7 +13,7 @@ from src.client.types.common import StatusCode
 from src.client.types.position import (
     AxesPos, CartesianPos, PosConfig, PosConfigSide, PositionType, PulsePos,
 )
-from gen import motion_api_pb2, timestamp_pb2
+from src.gen import motion_api_pb2, timestamp_pb2
 
 
 @pytest.fixture

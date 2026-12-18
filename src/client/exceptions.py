@@ -15,10 +15,10 @@ class YNXTransportError(YNXClientError):
         details: str | None,
     ) -> None:
         super().__init__(message)
-        self.api_name = api_name
-        self.grpc_status_name = grpc_status_name
-        self.grpc_status_code = grpc_status_code
-        self.details = details
+        self.api_name: str = api_name
+        self.grpc_status_name: str | None = grpc_status_name
+        self.grpc_status_code: int | None = grpc_status_code
+        self.details: str | None = details
 
 
 class YNXValidationError(YNXClientError, ValueError):

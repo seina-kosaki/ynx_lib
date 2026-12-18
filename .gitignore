@@ -21,7 +21,7 @@ node_modules/
 
 # Virtual environments
 .venv/
-venv/
+venv/*/.venv/
 env/
 ENV/
 

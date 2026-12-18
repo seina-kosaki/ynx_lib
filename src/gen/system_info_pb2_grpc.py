@@ -2,7 +2,7 @@
 """Client and server classes corresponding to protobuf-defined services."""
 import grpc
 
-from gen import system_info_pb2 as rcs_dot_v1_dot_system__info__pb2
+from . import system_info_pb2 as rcs_dot_v1_dot_system__info__pb2
 
 
 class SystemInfoServiceStub(object):

@@ -9,7 +9,7 @@ from src.client import ynx_client
 from src.client.exceptions import YNXTransportError, YNXValidationError
 from src.client.services import realtime_monitor as monitor
 from src.client.types.position import PositionType, TorqueUnit
-from gen import monitor_api_pb2
+from src.gen import monitor_api_pb2
 
 
 KINDS = (

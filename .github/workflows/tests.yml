@@ -19,10 +19,10 @@ jobs:
         uses: astral-sh/setup-uv@v6
 
       - name: Set up Python
-        run: uv python install 3.12
+        run: uv python install 3.10
 
       - name: Install dependencies
-        run: uv sync --locked --python 3.12
+        run: uv sync --locked --project venv/test_env --python 3.10
 
-      - name: Run tests
-        run: uv run --locked python -m pytest
+      - name: Run unit tests (src/test)
+        run: uv run --locked --project venv/test_env python -m pytest -c venv/test_env/pyproject.toml --rootdir .

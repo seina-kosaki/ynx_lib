@@ -179,7 +179,7 @@ def test_stream_converts_responses_supports_cancel_and_passes_timeout(io_api):
     assert list(request.addresses) == []
     assert request.rate == 250.0
     assert timeout == 1.5
-    assert stream.cancel() is True
+    stream.cancel()
     assert stub.stream.cancelled
 
 

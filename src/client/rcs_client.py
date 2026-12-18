@@ -21,7 +21,7 @@ class RCSClient:
 
     def __init__(self) -> None:
         try:
-            self.channel = grpc.insecure_channel(
+            self.channel: grpc.Channel = grpc.insecure_channel(
                 "192.168.1.253:50300",
                 options=[
                     ("grpc.max_send_message_length", -1),
@@ -34,17 +34,17 @@ class RCSClient:
         initialized = False
         try:
             grpc.channel_ready_future(self.channel).result(timeout=5)
-            self.alarms = AlarmControlAPI(self.channel)
-            self.io = IOServiceAPI(self.channel)
-            self.jobs = JobControlAPI(self.channel)
-            self.mode = ModeGetAPI(self.channel)
-            self.monitor = RealtimeMonitorAPI(self.channel)
-            self.motion = MotionControlAPI(self.channel)
-            self.servo = ServoPowerControlAPI(self.channel)
-            self.increment = IncrementMoveAPI(self.channel)
-            self.target = TargetControlAPI(self.channel)
-            self.variables = VariableAPI(self.channel)
-            self.system = SystemInfoAPI(self.channel)
+            self.alarms: AlarmControlAPI = AlarmControlAPI(self.channel)
+            self.io: IOServiceAPI = IOServiceAPI(self.channel)
+            self.jobs: JobControlAPI = JobControlAPI(self.channel)
+            self.mode: ModeGetAPI = ModeGetAPI(self.channel)
+            self.monitor: RealtimeMonitorAPI = RealtimeMonitorAPI(self.channel)
+            self.motion: MotionControlAPI = MotionControlAPI(self.channel)
+            self.servo: ServoPowerControlAPI = ServoPowerControlAPI(self.channel)
+            self.increment: IncrementMoveAPI = IncrementMoveAPI(self.channel)
+            self.target: TargetControlAPI = TargetControlAPI(self.channel)
+            self.variables: VariableAPI = VariableAPI(self.channel)
+            self.system: SystemInfoAPI = SystemInfoAPI(self.channel)
             initialized = True
         except (grpc.FutureTimeoutError, grpc.RpcError) as exc:
             raise self._connection_error(exc) from exc

@@ -1,14 +1,10 @@
-import os
-import sys
 from dataclasses import dataclass
 from typing import NamedTuple
 from enum import IntEnum
 
 import grpc
 
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-
-from gen import motion_api_pb2, motion_api_pb2_grpc
+from ...gen import motion_api_pb2, motion_api_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
 from ..types._position_conversion import _float_input, _position_data
@@ -293,7 +289,7 @@ class TargetControlAPI:
             channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
 
         """
-        self.stub = motion_api_pb2_grpc.TargetControlServiceStub(channel)
+        self.stub: motion_api_pb2_grpc.TargetControlServiceStub = motion_api_pb2_grpc.TargetControlServiceStub(channel)
 
     def send_joint_motion_target(
         self, group_no: int, target: PulsePos | AxesPos | CartesianPos, speed: JointSpeedAttr,

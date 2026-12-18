@@ -14,6 +14,7 @@ from setuptools import Distribution, Extension, setup
 from setuptools.command.bdist_wheel import bdist_wheel
 
 from build_profiles import BUILD_PROFILES, BuildMode, BuildProfile
+from build_stubs import check_public_incomplete, generate_stubs, write_api_index
 
 
 class BinaryDistribution(Distribution):
@@ -193,6 +194,8 @@ def make_pure_child_command(
         "wheel",
         "--with",
         "Cython",
+        "--with",
+        "mypy",
         "python",
         "build_wheel.py",
         "--target",
@@ -238,6 +241,8 @@ def make_binary_child_command(
         "wheel",
         "--with",
         "Cython",
+        "--with",
+        "mypy",
         "python",
         "build_wheel.py",
         "--target",
@@ -618,6 +623,64 @@ def prepare_profile(
     copy_pyi_files(profile)
     copy_data_files(profile)
     copy_py_typed(profile)
+    generate_profile_stubs(profile)
+
+
+def stub_source_files(profile: BuildProfile) -> list[str]:
+    """stubgenの入力となる配布パッケージ構成の.pyファイルを取得する。
+
+    Args:
+        profile (BuildProfile): ビルド対象の設定。
+
+    Returns:
+        list[str]: source_rootから見た.pyファイルパス。
+    """
+    source_files = [module_spec.source_file for module_spec in profile.module_specs]
+
+    for package_dir in profile.package_dirs:
+        source_init = find_source_init_file(profile, package_dir)
+
+        if source_init is not None:
+            source_files.append(source_init.relative_to(profile.source_root).as_posix())
+
+    return source_files
+
+
+def generate_profile_stubs(profile: BuildProfile) -> None:
+    """stubgenで.pyiを生成して同梱し、公開部分を検査してAPI_INDEX.mdを生成する。
+
+    Args:
+        profile (BuildProfile): ビルド対象の設定。
+
+    Raises:
+        RuntimeError: 公開部分の.pyiにIncompleteが残っている場合。
+    """
+    if not profile.stub_packages:
+        return
+
+    stubs = generate_stubs(
+        source_root=profile.source_root,
+        package_name=profile.package_name,
+        source_files=stub_source_files(profile),
+        stub_packages=profile.stub_packages,
+        work_dir=Path("build/stubgen"),
+        output_root=profile.dist_root,
+    )
+    print(f"[build] generated {len(stubs)} .pyi files")
+
+    check_public_incomplete(profile.dist_root)
+
+    if profile.api_index_title is None:
+        return
+
+    api_index = write_api_index(
+        profile.dist_root,
+        profile.wheel_dist_dir / "API_INDEX.md",
+        package_name=profile.package_name,
+        title=profile.api_index_title,
+        version=profile.version,
+    )
+    print(f"[build] generated {api_index}")
 
 
 def make_egg_base(
@@ -693,6 +756,7 @@ def make_common_setup_kwargs(
         "install_requires": profile.install_requires,
         "extras_require": profile.extras_require,
         "entry_points": profile.entry_points,
+        "classifiers": profile.classifiers,
         "include_package_data": False,
         "zip_safe": False,
         "options": {

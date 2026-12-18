@@ -1,3 +1,4 @@
+import time
 from types import SimpleNamespace
 from typing import get_type_hints
 from unittest.mock import Mock, call
@@ -33,8 +34,8 @@ def job_client(tmp_path, monkeypatch):
         clock.sleeps.append(seconds)
         clock.now += seconds
 
-    monkeypatch.setattr(ynx_client.time, "monotonic", lambda: clock.now)
-    monkeypatch.setattr(ynx_client.time, "sleep", sleep)
+    monkeypatch.setattr(time, "monotonic", lambda: clock.now)
+    monkeypatch.setattr(time, "sleep", sleep)
     return ynx_client.YNXClient(config), low, clock
 
 
@@ -300,7 +301,7 @@ def test_sleep_rechecks_clock_if_sleep_returns_early(job_client, monkeypatch):
         clock.sleeps.append(seconds)
         clock.now += seconds / 2 if len(clock.sleeps) == 1 else seconds
 
-    monkeypatch.setattr(ynx_client.time, "sleep", short_sleep)
+    monkeypatch.setattr(time, "sleep", short_sleep)
     client.wait_job_end(1)
     assert clock.sleeps == pytest.approx([0.3, 0.15])
     assert clock.now >= 0.3

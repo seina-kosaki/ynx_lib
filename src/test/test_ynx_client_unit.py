@@ -1,3 +1,4 @@
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
@@ -17,7 +18,7 @@ from src.client.services.variable import (
 from src.client.types.common import StatusCode
 from src.client.types.position import PositionType
 from src.client.services.realtime_monitor import RealtimeMonitorAPI, RealtimeMonitorStream
-from gen import monitor_api_pb2
+from src.gen import monitor_api_pb2
 
 
 OK = StatusCode(1, "STATUS_SUCCESS")
@@ -322,8 +323,8 @@ def test_remote_without_wait_fails_without_on(setup_client):
 def test_remote_wait_limits_rpc_time_and_accepts_remote(setup_client, monkeypatch, caplog):
     create, low, _, _ = setup_client
     clock = [0.0]
-    monkeypatch.setattr(ynx_client.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(ynx_client.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
     low.mode.get_mode.side_effect = [response(remote=0), response(remote=1)]
     with caplog.at_level("INFO"):
         result = create("  remote_wait_timeout_seconds: 2\n").servo_on()
@@ -335,8 +336,8 @@ def test_remote_wait_limits_rpc_time_and_accepts_remote(setup_client, monkeypatc
 def test_remote_rpc_time_is_included_in_deadline(setup_client, monkeypatch):
     create, low, _, _ = setup_client
     clock = [0.0]
-    monkeypatch.setattr(ynx_client.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(ynx_client.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
     def mode(timeout):
         if clock[0]:
             clock[0] += 1.1
@@ -351,8 +352,8 @@ def test_remote_rpc_time_is_included_in_deadline(setup_client, monkeypatch):
 def test_remote_wait_expires_before_retry(setup_client, monkeypatch):
     create, low, _, _ = setup_client
     clock = [0.0]
-    monkeypatch.setattr(ynx_client.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(ynx_client.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
     low.mode.get_mode.return_value = response(remote=0)
     with pytest.raises(ynx_client.YNXError, match="待機時間"):
         create("  remote_wait_timeout_seconds: 0.5\n").servo_on()
@@ -402,8 +403,8 @@ def test_non_integer_remote_blocks_servo(setup_client, remote):
 def test_non_integer_remote_on_retry_blocks_servo(setup_client, monkeypatch):
     create, low, _, _ = setup_client
     clock = [0.0]
-    monkeypatch.setattr(ynx_client.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(ynx_client.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
     low.mode.get_mode.side_effect = [response(remote=0), response(remote=True)]
     with pytest.raises(ynx_client.YNXError):
         create("  remote_wait_timeout_seconds: 2\n").servo_on()

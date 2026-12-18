@@ -4,7 +4,7 @@ from threading import Event
 import pytest
 
 from src.client.services import realtime_monitor, variable
-from gen import variable_api_pb2
+from src.gen import variable_api_pb2
 
 
 class Source:

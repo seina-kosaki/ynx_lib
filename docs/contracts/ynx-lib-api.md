@@ -301,7 +301,7 @@ write_p_value_tool(no, position, *, tool_no=None, frame_aux_no=None, use_redunda
 
 ## 今回のRCSClient統合
 
-この節は現在のRCSClient統合の契約を定める。ルートexportとwheelは後続工程で提供する。
+この節は現在のRCSClient統合の契約を定める。wheel、ルートexportおよび型情報は[パッケージ要件](../ynx_lib-package-spec.md#パッケージ要件)に従って提供する。
 `src/client/rcs_client.py`は接続管理と以下のサービス属性を担当し、RPCの実装は各サービスに委ねる。
 旧クライアントのAPIや旧実装との互換性は設けない。
 
@@ -325,7 +325,16 @@ write_p_value_tool(no, position, *, tool_no=None, frame_aux_no=None, use_redunda
 | `system` | SystemInfoService | `services.system_info.SystemInfoAPI` |
 
 各RPCの引数、出力、エラーはサービス別契約に従う。今回の統合では、Monitorの`rate`と`frame_aux_no`も[Monitor契約](./ynx-monitor-api.md)に合わせて変更する。
-FileAccessは低レイヤーの契約確定と実装を後続工程に行う。ワークフロー、wheel作成、ルートexport、`py.typed`と`.pyi`の整備も今回の対象外とし、後続工程に行う。
+FileAccessは低レイヤーの契約確定と実装を後続工程に行う。ワークフローも後続工程に行う。
+
+### パッケージとしての公開入口
+
+利用者は配布名・import名`ynx_lib`のwheelをインストールし、ルート`ynx_lib`からimportする。
+
+- 提供側（`ynx_lib`）: ルートから`YNXClient`、`YNXError`、`RCSClient`、`client/exceptions`の公開例外クラス、`client/types`の公開型をexportする。protobuf型はexportしない。wheelに`ynx_lib/py.typed`と`.pyi`を同梱し、公開部分の`.pyi`に`Incomplete`を残さない。
+- 利用側: `from ynx_lib import RCSClient, YNXClient, YNXError`の形式でimportし、型チェッカー（mypy）でインストール済み`ynx_lib`の型情報を参照する。実行時依存は`grpcio`、`protobuf`、`PyYAML`である。
+
+配布物、対象Python・OS、ビルドおよび受け入れ条件は[パッケージ要件](../ynx_lib-package-spec.md#パッケージ要件)と[パッケージ化の受け入れ条件](../ynx_lib-package-spec.md#パッケージ化の受け入れ条件)に従う。
 
 ### 今回の受け入れ条件
 

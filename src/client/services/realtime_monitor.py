@@ -1,16 +1,12 @@
 """RealtimeMonitorService API実装。位置・トルク取得、ストリーム対応。"""
 
-import os
-import sys
 from dataclasses import dataclass
 from typing import NamedTuple
 from typing import Any, Generic, Iterator, TypeVar
 
 import grpc
 
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-
-from gen import position_types_pb2, monitor_api_pb2 as realtime_monitor_pb2, monitor_api_pb2_grpc as realtime_monitor_pb2_grpc
+from ...gen import position_types_pb2, monitor_api_pb2 as realtime_monitor_pb2, monitor_api_pb2_grpc as realtime_monitor_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
 from ._stream_cancellation import StreamCancellation

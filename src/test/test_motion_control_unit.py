@@ -11,7 +11,7 @@ from src.client.services.motion_control import (
     StopMotionResponse,
 )
 from src.client.types.common import StatusCode
-from gen import motion_api_pb2, timestamp_pb2
+from src.gen import motion_api_pb2, timestamp_pb2
 
 
 RPCS = [

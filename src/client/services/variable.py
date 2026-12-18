@@ -1,16 +1,11 @@
 import math
-import os
-import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Generic, NamedTuple, TypeVar
 
 import grpc
 
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-
-from gen import variable_api_pb2, variable_api_pb2_grpc
-
+from ...gen import variable_api_pb2, variable_api_pb2_grpc
 from ..exceptions import YNXTransportError, YNXValidationError
 from ..types._position_conversion import _position_data
 from ..types.common import StatusCode
@@ -758,7 +753,7 @@ class VariableAPI:
             channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
 
         """
-        self.stub = variable_api_pb2_grpc.VariableServiceStub(channel)
+        self.stub: variable_api_pb2_grpc.VariableServiceStub = variable_api_pb2_grpc.VariableServiceStub(channel)
 
     def _get(self, rpc, no, timeout, response_type, kind):
         _int32(no, "no")

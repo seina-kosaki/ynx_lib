@@ -69,7 +69,7 @@ from .services.variable import (
 from .types.common import StatusCode
 from .types.position import PositionType, TorqueUnit
 
-logger = logging.getLogger(__name__)
+logger: logging.Logger = logging.getLogger(__name__)
 
 
 class YNXError(Exception):
@@ -98,8 +98,8 @@ class YNXError(Exception):
             timestamp (int | None): 関連する応答時刻。省略時はNoneです。
         """
         super().__init__(message)
-        self.status = status
-        self.timestamp = timestamp
+        self.status: StatusCode | None = status
+        self.timestamp: int | None = timestamp
 
 
 def _positive_number(value: object, name: str) -> int | float:

@@ -1,14 +1,10 @@
-import os
-import sys
 from dataclasses import dataclass
 from typing import NamedTuple
 from typing import Any, Iterator
 
 import grpc
 
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-
-from gen import io_api_pb2, io_api_pb2_grpc
+from ...gen import io_api_pb2, io_api_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
 from ..types.common import APIResponse, StatusCode
@@ -236,7 +232,7 @@ class IOServiceAPI:
         Args:
             channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
         """
-        self.stub = io_api_pb2_grpc.IOServiceStub(channel)
+        self.stub: io_api_pb2_grpc.IOServiceStub = io_api_pb2_grpc.IOServiceStub(channel)
 
     def get_io_status(
         self, addresses: list[int], timeout: float | None = None

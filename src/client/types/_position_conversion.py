@@ -1,7 +1,6 @@
 from enum import IntEnum
 
-from gen import position_types_pb2
-
+from ...gen import position_types_pb2
 from ..exceptions import YNXValidationError
 from .position import AxesPos, CartesianPos, PosConfig, PositionType, PulsePos
 

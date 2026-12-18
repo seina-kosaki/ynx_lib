@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-from gen import timestamp_pb2, variable_api_pb2
+from src.gen import timestamp_pb2, variable_api_pb2
 from src.client import ynx_client
 from src.client.exceptions import YNXTransportError, YNXValidationError
 from src.client.services.variable import VariableAPI
@@ -18,6 +18,9 @@ from src.client.types.position import PosConfigSide
 def position_client(tmp_path, monkeypatch):
     source = Path(__file__).resolve().parents[2] / "configs" / "ynx.yaml"
     config = yaml.safe_load(source.read_text(encoding="utf-8"))
+    # configs/ynx.yamlは実機確認用の設備依存設定である。単体テストは契約のYAML例
+    # （docs/contracts/ynx-lib-api.md）と同じくframe_aux_no未設定を前提とする。
+    config["robot"].pop("frame_aux_no", None)
     api = object.__new__(VariableAPI)
     api.stub = Mock()
     api.stub.SetRobotPosVariable.return_value = variable_api_pb2.SetRobotPosVariableResponse(
@@ -81,17 +84,18 @@ def test_numeric_cartesian_and_aux_overrides(position_client, kind):
     config["robot"]["aux"] = 0
     client = create(config)
     position = [1, 2.5, 3, 4, 5, 6]
-    getattr(client, f"write_p_value_{kind}")(1, position, aux=2)
+    frame = {"frame_aux_no": 1} if kind == "user" else {}
+    getattr(client, f"write_p_value_{kind}")(1, position, aux=2, **frame)
     item = getattr(api.stub.SetRobotPosVariable.call_args.args[0], kind)
     assert item.aux == 2.0 and item.pos.point.x == 1.0 and item.pos.point.y == 2.5
     assert type(position[0]) is int
     for bad in (True, "1", 10**400):
         api.stub.SetRobotPosVariable.reset_mock()
         with pytest.raises(YNXValidationError):
-            getattr(client, f"write_p_value_{kind}")(1, position, aux=bad)
+            getattr(client, f"write_p_value_{kind}")(1, position, aux=bad, **frame)
         api.stub.SetRobotPosVariable.assert_not_called()
         with pytest.raises(YNXValidationError):
-            getattr(client, f"write_p_value_{kind}")(1, [bad] + position[1:])
+            getattr(client, f"write_p_value_{kind}")(1, [bad] + position[1:], **frame)
         api.stub.SetRobotPosVariable.assert_not_called()
 
 

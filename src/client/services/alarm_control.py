@@ -1,5 +1,3 @@
-import os
-import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -7,9 +5,7 @@ from typing import NamedTuple
 
 import grpc
 
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-
-from gen import alarm_api_pb2, alarm_api_pb2_grpc
+from ...gen import alarm_api_pb2, alarm_api_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
 from ..types.common import APIResponse, StatusCode
@@ -244,7 +240,7 @@ class AlarmControlAPI:
             channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
 
         """
-        self.stub = alarm_api_pb2_grpc.AlarmControlServiceStub(channel)
+        self.stub: alarm_api_pb2_grpc.AlarmControlServiceStub = alarm_api_pb2_grpc.AlarmControlServiceStub(channel)
 
     def clear_alarm_error(
         self, timeout: float | None = None

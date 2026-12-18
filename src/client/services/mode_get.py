@@ -1,14 +1,9 @@
-import os
-import sys
 from enum import IntEnum
 from typing import Any, NamedTuple
 
 import grpc
 
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-
-from gen import mode_get_pb2, mode_get_pb2_grpc
-
+from ...gen import mode_get_pb2, mode_get_pb2_grpc
 from ..exceptions import YNXTransportError, YNXValidationError
 from ..types.common import StatusCode
 
@@ -156,7 +151,7 @@ class ModeGetAPI:
         Args:
             channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
         """
-        self.stub = mode_get_pb2_grpc.ModeGetServiceStub(channel)
+        self.stub: mode_get_pb2_grpc.ModeGetServiceStub = mode_get_pb2_grpc.ModeGetServiceStub(channel)
 
     def get_mode(self, timeout: float | None = None) -> GetModeResponse:
         """動作モードとリモート状態を取得する。

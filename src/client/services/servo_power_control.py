@@ -1,14 +1,9 @@
-import os
-import sys
 from dataclasses import dataclass
 from typing import NamedTuple
 
 import grpc
 
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-
-from gen import motion_api_pb2, motion_api_pb2_grpc
-
+from ...gen import motion_api_pb2, motion_api_pb2_grpc
 from ..exceptions import YNXTransportError, YNXValidationError
 from ..types.common import APIResponse, StatusCode
 
@@ -74,7 +69,7 @@ class ServoPowerControlAPI:
             channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
 
         """
-        self.stub = motion_api_pb2_grpc.ServoPowerControlServiceStub(channel)
+        self.stub: motion_api_pb2_grpc.ServoPowerControlServiceStub = motion_api_pb2_grpc.ServoPowerControlServiceStub(channel)
 
     def power_on_servos(self, timeout: float | None = None) -> PowerOnServosResponse:
         """サーボ電源を有効化する。条件が満たされない場合は応答にエラーが返る。

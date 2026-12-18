@@ -113,7 +113,7 @@ def test_service_initialization_failure_closes_channel(connection, monkeypatch):
 
 
 def test_variable_rpc_uses_registered_service_and_returns_response(connection):
-    from gen import variable_api_pb2
+    from src.gen import variable_api_pb2
 
     channel = connection[0]
     rpc = Mock(return_value=variable_api_pb2.GetByteVariableResponse(status=1, value=42))

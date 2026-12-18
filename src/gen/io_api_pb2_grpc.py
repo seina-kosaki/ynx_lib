@@ -2,7 +2,7 @@
 """Client and server classes corresponding to protobuf-defined services."""
 import grpc
 
-from gen import io_api_pb2 as rcs_dot_v1_dot_io__api__pb2
+from . import io_api_pb2 as rcs_dot_v1_dot_io__api__pb2
 
 
 class IOServiceStub(object):

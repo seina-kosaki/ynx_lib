@@ -2,7 +2,7 @@
 """Client and server classes corresponding to protobuf-defined services."""
 import grpc
 
-from gen import monitor_api_pb2 as rcs_dot_v1_dot_monitor__api__pb2
+from . import monitor_api_pb2 as rcs_dot_v1_dot_monitor__api__pb2
 
 
 class RealtimeMonitorServiceStub(object):

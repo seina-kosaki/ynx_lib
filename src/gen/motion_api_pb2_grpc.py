@@ -2,7 +2,7 @@
 """Client and server classes corresponding to protobuf-defined services."""
 import grpc
 
-from gen import motion_api_pb2 as rcs_dot_v1_dot_motion__api__pb2
+from . import motion_api_pb2 as rcs_dot_v1_dot_motion__api__pb2
 
 
 class ServoPowerControlServiceStub(object):

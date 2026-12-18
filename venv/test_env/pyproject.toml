@@ -1,0 +1,19 @@
+[project]
+name = "ynx-lib-test-env"
+version = "0.1.0"
+description = "ynx_lib development and unit test environment"
+requires-python = ">=3.10,<3.11"
+dependencies = [
+    "grpcio==1.46.0",
+    "protobuf>=7.36.2",
+    "PyYAML",
+    "pytest",
+]
+
+[tool.pytest.ini_options]
+# リポジトリルートで `python -m pytest -c venv/test_env/pyproject.toml --rootdir .` として実行する。
+# 実機テスト（tests/）は対象外。
+testpaths = ["src/test"]
+# パスはこの設定ファイルのディレクトリ基準。リポジトリルートを sys.path に追加し、
+# `pytest` 直接起動でも `src.*` を import できるようにする。
+pythonpath = ["../.."]

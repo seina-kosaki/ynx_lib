@@ -19,7 +19,7 @@ from src.client.services.target_control import (
 )
 from src.client.types.common import StatusCode
 from src.client.types.position import AxesPos, CartesianPos, PosConfig, PositionType, PulsePos
-from gen import motion_api_pb2, timestamp_pb2
+from src.gen import motion_api_pb2, timestamp_pb2
 
 
 SEND_RPCS = [

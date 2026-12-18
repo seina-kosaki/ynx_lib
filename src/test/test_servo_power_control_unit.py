@@ -10,7 +10,7 @@ from src.client.services.servo_power_control import (
     ServoPowerControlAPI,
 )
 from src.client.types.common import StatusCode
-from gen import motion_api_pb2, timestamp_pb2
+from src.gen import motion_api_pb2, timestamp_pb2
 
 
 RPCS = [

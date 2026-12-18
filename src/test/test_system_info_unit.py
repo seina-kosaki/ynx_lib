@@ -18,7 +18,7 @@ from src.client.services.system_info import (
     VersionFirmware,
 )
 from src.client.types.common import StatusCode
-from gen import system_info_pb2, timestamp_pb2
+from src.gen import system_info_pb2, timestamp_pb2
 
 
 RPCS = [

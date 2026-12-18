@@ -1,14 +1,9 @@
-import os
-import sys
 from dataclasses import dataclass
 from typing import NamedTuple
 
 import grpc
 
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-
-from gen import motion_api_pb2, motion_api_pb2_grpc
-
+from ...gen import motion_api_pb2, motion_api_pb2_grpc
 from ..exceptions import YNXTransportError, YNXValidationError
 from ..types._position_conversion import _position_data
 from ..types.common import APIResponse, StatusCode
@@ -166,7 +161,7 @@ class IncrementMoveAPI:
             channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
 
         """
-        self.stub = motion_api_pb2_grpc.IncrementMoveServiceStub(channel)
+        self.stub: motion_api_pb2_grpc.IncrementMoveServiceStub = motion_api_pb2_grpc.IncrementMoveServiceStub(channel)
 
     def start_increment_move(
         self,

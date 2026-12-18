@@ -1,14 +1,10 @@
-import os
-import sys
 from dataclasses import dataclass
 from typing import NamedTuple
 from enum import IntEnum
 
 import grpc
 
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-
-from gen import system_info_pb2, system_info_pb2_grpc
+from ...gen import system_info_pb2, system_info_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
 from ..types.common import APIResponse, StatusCode
@@ -309,7 +305,7 @@ class SystemInfoAPI:
             channel (grpc.Channel): コントローラーへのgRPC通信チャネル。
 
         """
-        self.stub = system_info_pb2_grpc.SystemInfoServiceStub(channel)
+        self.stub: system_info_pb2_grpc.SystemInfoServiceStub = system_info_pb2_grpc.SystemInfoServiceStub(channel)
 
     def get_firmware_version(self, timeout: float | None = None) -> GetFirmwareVersionResponse:
         """コントローラー形式とファームウェアバージョンを取得する。

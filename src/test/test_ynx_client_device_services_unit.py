@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 from src.client import ynx_client
-from gen import io_api_pb2, variable_api_pb2
+from src.gen import io_api_pb2, variable_api_pb2
 from src.client.exceptions import YNXTransportError, YNXValidationError
 from src.client.services.alarm_control import ClearAlarmErrorResponse, GetAlarmErrorResponse
 from src.client.services.io import IOServiceAPI, SetIOStatusResponse

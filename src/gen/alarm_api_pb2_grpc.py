@@ -2,7 +2,7 @@
 """Client and server classes corresponding to protobuf-defined services."""
 import grpc
 
-from gen import alarm_api_pb2 as rcs_dot_v1_dot_alarm__api__pb2
+from . import alarm_api_pb2 as rcs_dot_v1_dot_alarm__api__pb2
 
 
 class AlarmControlServiceStub(object):

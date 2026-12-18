@@ -2,7 +2,7 @@
 """Client and server classes corresponding to protobuf-defined services."""
 import grpc
 
-from gen import mode_get_pb2 as rcs_dot_v1_dot_mode__get__pb2
+from . import mode_get_pb2 as rcs_dot_v1_dot_mode__get__pb2
 
 
 class ModeGetServiceStub(object):
