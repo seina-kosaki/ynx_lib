@@ -27,22 +27,22 @@
 | 入力 | protobuf対応 | 検証・動作 |
 |---|---|---|
 | `PulsePos(pos: list[int])` | `TargetPos.pulse` | `PositionType.PULSE`として扱う。各要素は`int32`（bool不可）。軸数の追加制限はしない。 |
-| `AxesPos(pos: list[float])` | `TargetPos.angle` | `PositionType.ANGLE`として扱う。各要素はfloatのみ（int/bool不可）。軸数の追加制限はしない。 |
-| `CartesianPos(pos, aux, pos_config)` | `TargetPos.base` / `robot` / `user` | `position_type`に`PositionType.BASE`、`ROBOT`、`USER`のいずれかを必須指定する。`pos`は6要素のfloat listでFrameのpoint/orientに展開し、`aux`もfloatとする。`USER`では`frame_aux_no`必須。 |
+| `AxesPos(pos: list[float])` | `TargetPos.angle` | `PositionType.ANGLE`として扱う。各要素はintまたはfloat（bool不可）。軸数の追加制限はしない。 |
+| `CartesianPos(pos, aux, pos_config)` | `TargetPos.base` / `robot` / `user` | `position_type`に`PositionType.BASE`、`ROBOT`、`USER`のいずれかを必須指定する。`pos`はintまたはfloatの6要素でFrameのpoint/orientに展開し、`aux`もintまたはfloatとする。`USER`では`frame_aux_no`必須。 |
 
 `PulsePos`または`AxesPos`に`position_type`を指定する場合、対応する`PULSE`または`ANGLE`との一致だけを受け付ける。Cartesian位置では位置型が必須で、`TOOL`など対応フィールドのない位置型は受け付けない。`frame_aux_no`は`USER`以外では任意。
 
 `PosConfig`は既存`increment_move.py`と同じ検証とする。構成型は`PosConfig`、enum相当の各値はboolを除くint32または`IntEnum`で、未知のint32値や別`IntEnum`も受け付ける。`ex1`と`ex2`はbool。位置型の詳細は[既存位置型](../../src/client/types/position.py)を参照。
 
-protobufのdouble入力（位置、速度、加減速、ブレンディング値を含む）はfloatのみ受け付け、int/boolを拒否する。マニュアルに範囲がある加減速率は20〜100%を検証する。それ以外に根拠のない値域を設けず、非有限値も資料上の範囲に合わない場合を除いて制限しない。
+protobufのdouble入力（位置、aux、速度、加減速、ブレンディング値を含む）はintとfloatを受け付け、boolとその他の型を拒否する。混在可能で、入力リストを変更せずfloatに変換して送信する。変換時の通常の丸めを許容し、floatに変換不能な巨大整数はRPC送信前に`YNXValidationError`とする。マニュアルに範囲がある加減速率は20〜100%を検証する。それ以外に根拠のない値域を設けず、非有限値も資料上の範囲に合わない場合を除いて制限しない。取得応答の型は変わらない。
 
 速度型は次のサービス独自型とする。
 
 | 型 | 属性 | 検証・動作 |
 |---|---|---|
-| `JointSpeedAttr(vj: float)` | `vj` | 必須float。追加の値域制限なし。 |
+| `JointSpeedAttr(vj: float)` | `vj` | 必須のintまたはfloat。追加の値域制限なし。 |
 | `LinearSpeedAttr(v: float | None = None, vr: float | None = None)` | `v`または`vr` | どちらか一方のみ必須。protobuf oneofに対応し、両方指定・両方省略は`YNXValidationError`。 |
-| `BlendingAttr(control, value)` | `control`, `value` | 両方必須。`value`はfloat。`control`は`BlendingControl`またはboolを除くint32。未知のint32値も送信し、FPL/PDもクライアントで拒否せずcontroller statusで確認する。 |
+| `BlendingAttr(control, value)` | `control`, `value` | 両方必須。`value`はintまたはfloat。`control`は`BlendingControl`またはboolを除くint32。未知のint32値も送信し、FPL/PDもクライアントで拒否せずcontroller statusで確認する。 |
 
 `BlendingControl`は`UNSPECIFIED` (0)、`DEFAULT` (1)、`PL` (2)、`FPL` (3)、`PD` (4)を持つ。
 
@@ -158,7 +158,7 @@ receive_target(
 ## 受け入れ条件
 
 - 4 RPCそれぞれを正しいprotobuf request/stubで呼び、RPC固有レスポンス型の属性とtimestampの存在・不在を検証する。
-- モックテストで入力型、根拠のある範囲、protobuf整数幅、位置型とoneof対応、`USER`の`frame_aux_no`、doubleのfloat限定、optionalフィールドの未設定、Linear速度oneofを検証する。
+- モックテストで入力型、根拠のある範囲、protobuf整数幅、位置型とoneof対応、`USER`の`frame_aux_no`、doubleのint/float入力と変換、optionalフィールドの未設定、Linear速度oneofを検証する。
 - 各RPCでcontroller status失敗、未知status、gRPC通信失敗を検証する。両Sendでは成功・失敗statusそれぞれでresult不在時に`target_id`がintの`0`となること、result存在時は0を含む受信値を保持し不在と実際の0を区別できないことを検証する。Receiveでは未知の受信状態名も検証する。
 - 実機確認は今回行わない。ユーザーが別途安全に実施する。
 

@@ -100,7 +100,7 @@ def test_complete_sequence(device, caplog):
     ("TOOL_NO", None), ("TOOL_NO", 2**31),
     ("CLEAR_GROUP_BIT", None), ("CLEAR_GROUP_BIT", 0), ("CLEAR_GROUP_BIT", 2**32),
     ("SPEED_MM_PER_SEC", None), ("SPEED_MM_PER_SEC", 0.0),
-    ("SPEED_MM_PER_SEC", float("inf")), ("SPEED_MM_PER_SEC", 1),
+    ("SPEED_MM_PER_SEC", float("inf")), ("SPEED_MM_PER_SEC", True),
     ("TARGETS", None), ("TARGETS", POINTS[:2]),
     ("TARGETS", [POINTS[0], POINTS[1], replace(POINTS[2], aux=float("nan"))]),
     ("TARGETS", [POINTS[0], POINTS[1], replace(POINTS[2], pos=[0.0])]),
@@ -270,6 +270,67 @@ def test_off_failure_during_registration_still_clears(device, failure):
     device.servo.power_off_servos.assert_called_once_with(timeout=5)
     device.target.clear_target.assert_called_once_with(8, timeout=5)
     device.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize(("phase", "stage", "name", "expected"), [
+    ("registration", "servo.power_off_servos", "サーボOFF", [
+        call.servo.power_off_servos(timeout=5), call.target.clear_target(8, timeout=5),
+    ]),
+    ("registration", "target.clear_target", "キュー消去", [
+        call.servo.power_off_servos(timeout=5), call.target.clear_target(8, timeout=5),
+    ]),
+    ("motion", "motion.abort_motion", "動作中止", [
+        call.motion.abort_motion(timeout=5), call.target.clear_target(8, timeout=5),
+    ]),
+    ("motion", "target.clear_target", "キュー消去", [
+        call.motion.abort_motion(timeout=5), call.target.clear_target(8, timeout=5),
+    ]),
+    ("complete", "motion.stop_motion", "動作停止", [
+        call.motion.stop_motion(timeout=5), call.target.clear_target(8, timeout=5),
+        call.servo.power_off_servos(timeout=5),
+    ]),
+    ("complete", "target.clear_target", "キュー消去", [
+        call.motion.stop_motion(timeout=5), call.target.clear_target(8, timeout=5),
+        call.servo.power_off_servos(timeout=5),
+    ]),
+    ("complete", "servo.power_off_servos", "サーボOFF", [
+        call.motion.stop_motion(timeout=5), call.target.clear_target(8, timeout=5),
+        call.servo.power_off_servos(timeout=5),
+    ]),
+])
+@pytest.mark.parametrize("failure", ["status", "transport", "interrupt"])
+def test_cleanup_failure_result_order_and_log(device, caplog, phase, stage, name, expected, failure):
+    service, method = stage.split(".")
+    target = getattr(getattr(device, service), method)
+    if failure == "status":
+        target.return_value = target.return_value._replace(status=BAD)
+        error = f"{name}が失敗しました: status="
+    elif failure == "transport":
+        target.side_effect = transport()
+        error = f"{name}に失敗しました: YNXTransportError"
+    else:
+        target.side_effect = KeyboardInterrupt()
+        error = f"{name}が中断されました。"
+
+    assert script._cleanup(device, phase) is False
+    assert device.mock_calls == expected
+    assert error in caplog.text
+
+
+def test_multiple_cleanup_failures_are_all_logged(device, caplog):
+    device.motion.stop_motion.side_effect = KeyboardInterrupt()
+    device.target.clear_target.return_value = ClearTargetResponse(BAD, None)
+    device.servo.power_off_servos.side_effect = transport()
+
+    assert script._cleanup(device, "complete") is False
+    assert device.mock_calls == [
+        call.motion.stop_motion(timeout=5),
+        call.target.clear_target(8, timeout=5),
+        call.servo.power_off_servos(timeout=5),
+    ]
+    assert "動作停止が中断されました。" in caplog.text
+    assert "キュー消去が失敗しました: status=" in caplog.text
+    assert "サーボOFFに失敗しました: YNXTransportError" in caplog.text
 
 
 def test_close_failure_is_nonzero(device):

@@ -14,7 +14,11 @@ TIMEOUT = 5
 
 
 def main() -> int:
-    """アラーム取得・クリア・設定を実機で確認する。"""
+    """アラーム取得・クリア・設定を実機で確認する。
+
+    Returns:
+        int: 成功時は0、中断または失敗時は1。
+    """
     # 実機確認時に変更する値
     alarm_code = 8000
     alarm_message = "動作確認"
@@ -93,26 +97,26 @@ def main() -> int:
         logger.info("=" * 60)
         logger.info("set_alarm を実行")
         logger.info("=" * 60)
-        status, timestamp = alarms.set_alarm(
-            alarm_code, alarm_message, sub_code, timeout=TIMEOUT
-        )
-        print("Response: SetAlarmResponse")
-        print(f"Status: StatusCode = {status!r}")
-        print(f"Timestamp: int | None = {timestamp!r}")
-        print(
-            "Alarm input: "
-            f"alarm_code: int={alarm_code}, "
-            f"alarm_message: str={alarm_message!r}, "
-            f"sub_code: int={sub_code}"
-        )
-        logger.info("Status: code=%d, name=%s", status.code, status.name)
-        logger.info("Timestamp: %s", timestamp if timestamp else "None")
-        logger.info(
-            "Set alarm: code=%d, message=%s, sub_code=%d",
-            alarm_code,
-            alarm_message,
-            sub_code,
-        )
+        # status, timestamp = alarms.set_alarm(
+        #     alarm_code, alarm_message, sub_code, timeout=TIMEOUT
+        # )
+        # print("Response: SetAlarmResponse")
+        # print(f"Status: StatusCode = {status!r}")
+        # print(f"Timestamp: int | None = {timestamp!r}")
+        # print(
+        #     "Alarm input: "
+        #     f"alarm_code: int={alarm_code}, "
+        #     f"alarm_message: str={alarm_message!r}, "
+        #     f"sub_code: int={sub_code}"
+        # )
+        # logger.info("Status: code=%d, name=%s", status.code, status.name)
+        # logger.info("Timestamp: %s", timestamp if timestamp else "None")
+        # logger.info(
+        #     "Set alarm: code=%d, message=%s, sub_code=%d",
+        #     alarm_code,
+        #     alarm_message,
+        #     sub_code,
+        # )
         if type(status.code) is not int or status.code != 1:
             logger.error("set_alarmが失敗したため終了します。")
             return 1

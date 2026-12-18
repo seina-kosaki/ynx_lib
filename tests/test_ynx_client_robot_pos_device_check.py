@@ -2,20 +2,29 @@ import logging
 import runpy
 from copy import deepcopy
 from types import SimpleNamespace
-from unittest.mock import Mock, call
+from unittest.mock import MagicMock, Mock, call
 
 import pytest
 import yaml
 
-from src.client.exceptions import YNXTransportError
+from src.client.exceptions import YNXTransportError, YNXValidationError
 from src.client.types.common import StatusCode
+from src.client.types.position import PositionType
 from src.client.ynx_client import YNXError
-from src.test_client import robot_pos_variable_check as script
+from src.test_client.services import p_variable_check as script
 
-
-NAMES = ("pulse", "base", "robot", "tool")
+NAMES = ("pulse", "base", "robot", "user", "tool")
+METHODS = tuple(f"write_p_value_{name}" for name in NAMES)
 SUCCESS = StatusCode(1, "STATUS_SUCCESS")
 FAILURE = StatusCode(2, "STATUS_UNKNOWN_ERROR")
+
+
+class Stream:
+    def __init__(self):
+        self.cancel = Mock()
+
+    def __iter__(self):
+        return iter([(SUCCESS, 15, [0.0] * 6, "info")])
 
 
 @pytest.fixture
@@ -25,6 +34,7 @@ def device(tmp_path, monkeypatch, caplog):
         "servo": {"remote_poll_interval_seconds": 1},
         "robot_pos_variable": {
             "tool_no": 0,
+            "frame_aux_no": 3,
             "use_redundant_axis": False,
             "pos_config": {
                 "side": "FRONT", "elbow": "UPPER", "flip": "NO_FLIP",
@@ -46,13 +56,16 @@ def device(tmp_path, monkeypatch, caplog):
         no = index + 10
         position = [1, -2] if name == "pulse" else [float(index)] * 6
         values[name] = (no, position)
-        monkeypatch.setattr(script, f"{name.upper()}_NO", no)
-        monkeypatch.setattr(script, f"{name.upper()}_POSITION", position)
+        monkeypatch.setattr(script, "NO" if name == "user" else f"{name.upper()}_NO", no, raising=False)
+        monkeypatch.setattr(script, "POSITION" if name == "user" else f"{name.upper()}_POSITION", position, raising=False)
     client = Mock()
+    stream = Stream()
+    client.read_p_value.return_value = (SUCCESS, 14, [0.0] * 6, "info")
+    client.read_p_value_stream.return_value = stream
     for index, name in enumerate(NAMES):
-        getattr(client, f"set_robot_pos_{name}").return_value = (SUCCESS, 20 + index)
+        getattr(client, METHODS[index]).return_value = (SUCCESS, 20 + index)
     factory = Mock(return_value=client)
-    monkeypatch.setattr(script, "YNXClient", SimpleNamespace(_from_config=factory))
+    monkeypatch.setattr(script, "YNXClient", factory)
     caplog.set_level(logging.INFO)
     return SimpleNamespace(config=config, write=write, values=values,
                            client=client, factory=factory, monkeypatch=monkeypatch)
@@ -60,40 +73,53 @@ def device(tmp_path, monkeypatch, caplog):
 
 def test_success_order_arguments_logs_and_close(device, caplog):
     assert script.main() == 0
-    device.factory.assert_called_once_with((5, 1, None, {}, device.config["robot_pos_variable"]))
+    device.factory.assert_called_once_with(script.CONFIG_PATH)
     assert device.client.mock_calls == [
-        *[getattr(call, f"set_robot_pos_{name}")(*device.values[name]) for name in NAMES],
+        call.read_p_value(device.values["user"][0]),
+        call.read_p_value_stream(device.values["user"][0], rate=None, timeout=5),
+        *[getattr(call, method)(*device.values[name])
+          for method, name in zip(METHODS, NAMES)],
         call.close(),
     ]
     for index, name in enumerate(NAMES):
-        assert f"set_robot_pos_{name}" in caplog.text
-        assert f"timestamp={20 + index}" in caplog.text
+        assert METHODS[index] in caplog.text
+        assert f"timestamp: {20 + index}" in caplog.text
     assert repr(SUCCESS) in caplog.text
+    assert "安全" in caplog.text
+    device.client.read_p_value_stream.return_value.cancel.assert_called_once()
 
 
 @pytest.mark.parametrize("name", NAMES)
 @pytest.mark.parametrize("bad", [None, True, 2**31, -(2**31) - 1, 1.0])
-def test_invalid_numbers_stop_before_connection(device, caplog, name, bad):
-    device.monkeypatch.setattr(script, f"{name.upper()}_NO", bad)
-    assert script.main() == 1
-    device.factory.assert_not_called()
-    assert f"set_robot_pos_{name}" in caplog.text and "事前検証" in caplog.text
+def test_number_validation_is_delegated_to_api(device, name, bad):
+    device.monkeypatch.setattr(script, "NO" if name == "user" else f"{name.upper()}_NO", bad)
+    assert script.main() == 0
+    getattr(device.client, f"write_p_value_{name}").assert_called_once_with(
+        bad, device.values[name][1]
+    )
+    device.client.close.assert_called_once()
 
 
 @pytest.mark.parametrize("name", NAMES)
 @pytest.mark.parametrize("bad", [None, (1, 2), [True], [2**31], [0.0] * 5])
-def test_invalid_positions_stop_before_connection(device, name, bad):
-    device.monkeypatch.setattr(script, f"{name.upper()}_POSITION", bad)
-    assert script.main() == 1
-    device.factory.assert_not_called()
+def test_position_validation_is_delegated_to_api(device, name, bad):
+    device.monkeypatch.setattr(script, "POSITION" if name == "user" else f"{name.upper()}_POSITION", bad)
+    assert script.main() == 0
+    getattr(device.client, f"write_p_value_{name}").assert_called_once_with(
+        device.values[name][0], bad
+    )
+    device.client.close.assert_called_once()
 
 
-@pytest.mark.parametrize("name", ["base", "robot", "tool"])
+@pytest.mark.parametrize("name", ["base", "robot", "user", "tool"])
 @pytest.mark.parametrize("bad_element", [0, True, "0"])
-def test_invalid_cartesian_element_stops_before_connection(device, name, bad_element):
-    device.monkeypatch.setattr(script, f"{name.upper()}_POSITION", [0.0] * 5 + [bad_element])
-    assert script.main() == 1
-    device.factory.assert_not_called()
+def test_cartesian_element_validation_is_delegated_to_api(device, name, bad_element):
+    position = [0.0] * 5 + [bad_element]
+    device.monkeypatch.setattr(script, "POSITION" if name == "user" else f"{name.upper()}_POSITION", position)
+    assert script.main() == 0
+    getattr(device.client, f"write_p_value_{name}").assert_called_once_with(
+        device.values[name][0], position
+    )
 
 
 @pytest.mark.parametrize("change", [
@@ -105,17 +131,19 @@ def test_invalid_cartesian_element_stops_before_connection(device, name, bad_ele
     {"pos_config": {"side": "INVALID"}},
     {"pos_config": {"unexpected": True}},
 ])
-def test_invalid_yaml_stops_before_connection(device, change):
+def test_yaml_validation_is_delegated_to_client(device, change):
     config = deepcopy(device.config)
     config["robot_pos_variable"].update(change)
     device.write(config)
-    assert script.main() == 1
-    device.factory.assert_not_called()
+    assert script.main() == 0
+    device.factory.assert_called_once_with(script.CONFIG_PATH)
+    device.client.write_p_value_tool.assert_called_once()
+    device.client.close.assert_called_once()
 
 
 @pytest.mark.parametrize("key", ["side", "elbow", "flip", "r180", "t180", "s180", "ex1", "ex2"])
 @pytest.mark.parametrize("missing", [False, True])
-def test_each_pose_setting_is_checked_before_connection(device, key, missing):
+def test_pose_setting_validation_is_delegated_to_client(device, key, missing):
     config = deepcopy(device.config)
     pose = config["robot_pos_variable"]["pos_config"]
     if missing:
@@ -123,20 +151,22 @@ def test_each_pose_setting_is_checked_before_connection(device, key, missing):
     else:
         pose[key] = 1
     device.write(config)
-    assert script.main() == 1
-    device.factory.assert_not_called()
+    assert script.main() == 0
+    device.factory.assert_called_once_with(script.CONFIG_PATH)
+    device.client.close.assert_called_once()
 
 
 @pytest.mark.parametrize("path", ["missing_section", "missing_timeout", "missing_file"])
-def test_invalid_common_config_stops_before_connection(device, path):
+def test_common_config_validation_is_delegated_to_client(device, path):
     config = deepcopy(device.config)
     if path == "missing_file":
         device.monkeypatch.setattr(script, "CONFIG_PATH", script.CONFIG_PATH.parent / "missing.yaml")
     else:
         del config["robot_pos_variable" if path == "missing_section" else "rpc_timeout_seconds"]
         device.write(config)
-    assert script.main() == 1
-    device.factory.assert_not_called()
+    assert script.main() == 0
+    device.factory.assert_called_once_with(script.CONFIG_PATH)
+    device.client.close.assert_called_once()
 
 
 def test_allowed_extremes_empty_pulse_nonfinite_and_enabled_aux(device):
@@ -151,33 +181,99 @@ def test_allowed_extremes_empty_pulse_nonfinite_and_enabled_aux(device):
     assert script.main() == 0
 
 
-@pytest.mark.parametrize("index", range(4))
-@pytest.mark.parametrize("kind", ["status", "transport", "interrupt", "unexpected"])
-def test_failure_stops_later_calls_and_closes(device, caplog, index, kind):
+@pytest.mark.parametrize("index", range(5))
+@pytest.mark.parametrize("kind", ["status", "validation", "api_error", "transport", "direct_transport", "interrupt", "unexpected"])
+def test_write_status_continues_and_exceptions_stop(device, caplog, index, kind):
     if kind == "status":
-        failure = YNXError("応答失敗", status=FAILURE, timestamp=88)
+        failure = (FAILURE, 88)
     elif kind == "transport":
         cause = YNXTransportError("通信失敗", api_name="test", grpc_status_name=None,
                                   grpc_status_code=None, details=None)
         failure = YNXError("通信失敗")
         failure.__cause__ = cause
+    elif kind == "direct_transport":
+        failure = YNXTransportError("通信失敗", api_name="test", grpc_status_name=None,
+                                    grpc_status_code=None, details=None)
+    elif kind == "validation":
+        failure = YNXValidationError("入力不正")
+    elif kind == "api_error":
+        failure = YNXError("API失敗", status=FAILURE, timestamp=88)
     elif kind == "interrupt":
         failure = KeyboardInterrupt()
     else:
         failure = RuntimeError("private details")
-    getattr(device.client, f"set_robot_pos_{NAMES[index]}").side_effect = failure
+    target = getattr(device.client, METHODS[index])
+    if kind == "status":
+        target.return_value = failure
+    else:
+        target.side_effect = failure
     assert script.main() == 1
+    expected_count = len(METHODS) if kind == "status" else index + 1
     assert device.client.mock_calls == [
-        *[getattr(call, f"set_robot_pos_{name}")(*device.values[name])
-          for name in NAMES[:index + 1]],
+        call.read_p_value(device.values["user"][0]),
+        call.read_p_value_stream(device.values["user"][0], rate=None, timeout=5),
+        *[getattr(call, method)(*device.values[name])
+          for method, name in zip(METHODS[:expected_count], NAMES[:expected_count])],
         call.close(),
     ]
-    assert f"set_robot_pos_{NAMES[index]}" in caplog.text
+    assert METHODS[index] in caplog.text
     assert "private details" not in caplog.text
     if kind == "status":
-        assert repr(FAILURE) in caplog.text and "timestamp=88" in caplog.text
+        assert repr(FAILURE) in caplog.text and "timestamp: 88" in caplog.text
+        assert "書き込み結果が不明" not in caplog.text
+    elif kind in ("validation", "api_error"):
+        assert "書き込み結果が不明" not in caplog.text
+        if kind == "api_error":
+            assert repr(FAILURE) in caplog.text and "timestamp=88" in caplog.text
     else:
         assert "書き込み結果が不明" in caplog.text
+
+
+@pytest.mark.parametrize("method", ["read_p_value", "read_p_value_stream"])
+def test_read_failure_stops_before_writes_and_closes(device, caplog, method):
+    getattr(device.client, method).side_effect = YNXTransportError(
+        "通信失敗", api_name="test", grpc_status_name="UNAVAILABLE",
+        grpc_status_code=14, details=None,
+    )
+    assert script.main() == 1
+    for write in METHODS:
+        getattr(device.client, write).assert_not_called()
+    device.client.close.assert_called_once()
+    assert "通信" in caplog.text
+
+
+def test_failed_read_status_is_logged_and_writes_continue(device, caplog):
+    device.client.read_p_value.return_value = (FAILURE, 87, None, None)
+    assert script.main() == 1
+    device.client.write_p_value_tool.assert_called_once()
+    device.client.close.assert_called_once()
+    assert repr(FAILURE) in caplog.text and "timestamp: 87" in caplog.text
+
+
+@pytest.mark.parametrize("error", [None, YNXTransportError(
+    "通信失敗", api_name="test", grpc_status_name="UNAVAILABLE",
+    grpc_status_code=14, details=None,
+)])
+def test_empty_or_broken_stream_stops_writes_and_cancels(device, error):
+    stream = MagicMock()
+    if error is None:
+        stream.__iter__.return_value = iter(())
+    else:
+        stream.__iter__.side_effect = error
+    device.client.read_p_value_stream.return_value = stream
+    assert script.main() == 1
+    for method in METHODS:
+        getattr(device.client, method).assert_not_called()
+    stream.cancel.assert_called_once()
+    device.client.close.assert_called_once()
+
+
+def test_stream_rate_is_delegated_to_api(device):
+    device.monkeypatch.setattr(script, "RATE", 251)
+    assert script.main() == 0
+    device.client.read_p_value_stream.assert_called_once_with(
+        device.values["user"][0], rate=251, timeout=5
+    )
 
 
 @pytest.mark.parametrize("failure", [YNXError("接続失敗"), KeyboardInterrupt()])
@@ -201,78 +297,86 @@ def test_close_failure(device, caplog, failure):
 
 def test_real_client_with_mocked_low_level(device, monkeypatch):
     from src.client import ynx_client
+    from src.client.services.variable import GetRobotPosVariableResponse, SetRobotPosVariableResponse
 
     low = Mock()
-    low.variables.set_robot_pos_variable.return_value = SimpleNamespace(status=SUCCESS, timestamp=12)
+    low.variables.set_robot_pos_variable.return_value = SetRobotPosVariableResponse(SUCCESS, 12)
+    low.variables.get_robot_pos_variable.return_value = GetRobotPosVariableResponse(
+        SUCCESS, 14, [0.0] * 6, "info"
+    )
+    stream = MagicMock()
+    stream.__iter__.return_value = iter([(SUCCESS, 15, [0.0] * 6, "info")])
+    low.variables.get_robot_pos_variable_stream.return_value = stream
     monkeypatch.setattr(ynx_client, "RCSClient", Mock(return_value=low))
     monkeypatch.setattr(script, "YNXClient", ynx_client.YNXClient)
     assert script.main() == 0
     calls = low.variables.set_robot_pos_variable.call_args_list
     assert [item.args[1] for item in calls] == [
-        script.PositionType.PULSE, script.PositionType.BASE,
-        script.PositionType.ROBOT, script.PositionType.TOOL,
+        PositionType.PULSE, PositionType.BASE,
+        PositionType.ROBOT, PositionType.USER, PositionType.TOOL,
     ]
     assert [item.args[0] for item in calls] == [device.values[n][0] for n in NAMES]
     assert [item.args[2].pos for item in calls] == [device.values[n][1] for n in NAMES]
-    assert all(item.args[3] == 0 and item.kwargs == {"frame_aux_no": None, "timeout": 5}
+    assert all(item.args[3] == 0 and item.kwargs == {"frame_aux_no": 3, "timeout": 5}
                for item in calls)
     low.close.assert_called_once_with()
 
 
-def test_yaml_change_after_validation_uses_validated_snapshot(device, monkeypatch):
+def test_real_client_rejects_bad_common_config_before_low_level_creation(
+    device, monkeypatch, caplog
+):
     from src.client import ynx_client
 
-    low = Mock()
-    low.variables.set_robot_pos_variable.return_value = SimpleNamespace(status=SUCCESS, timestamp=12)
-    connect = Mock(return_value=low)
-    monkeypatch.setattr(ynx_client, "RCSClient", connect)
+    config = deepcopy(device.config)
+    config["rpc_timeout_seconds"] = 0
+    device.write(config)
+    low_factory = Mock()
+    monkeypatch.setattr(ynx_client, "RCSClient", low_factory)
     monkeypatch.setattr(script, "YNXClient", ynx_client.YNXClient)
-    validate = script._validate
-    load = Mock(wraps=script._load_config)
-    monkeypatch.setattr(script, "_load_config", load)
-
-    def validate_then_change(operations, config):
-        validate(operations, config)
-        changed = deepcopy(device.config)
-        changed["rpc_timeout_seconds"] = 99
-        changed["robot_pos_variable"].update({"tool_no": 7, "pos_config": {}})
-        device.write(changed)
-
-    monkeypatch.setattr(script, "_validate", validate_then_change)
-    assert script.main() == 0
-    load.assert_called_once_with(script.CONFIG_PATH)
-    connect.assert_called_once_with()
-    calls = low.variables.set_robot_pos_variable.call_args_list
-    assert len(calls) == 4
-    assert all(item.args[3] == 0 and item.kwargs["timeout"] == 5 for item in calls)
-    assert all(item.args[2].pos_config.side.name == "FRONT" for item in calls[1:])
-    low.close.assert_called_once_with()
-
-
-def test_invalid_snapshot_stops_before_connection_even_if_yaml_is_fixed(device, monkeypatch):
-    from src.client import ynx_client
-
-    invalid = deepcopy(device.config)
-    invalid["robot_pos_variable"]["pos_config"] = {}
-    device.write(invalid)
-    load = script._load_config
-
-    def load_then_fix(path):
-        snapshot = load(path)
-        device.write(device.config)
-        return snapshot
-
-    connect = Mock()
-    monkeypatch.setattr(script, "_load_config", load_then_fix)
-    monkeypatch.setattr(script, "YNXClient", ynx_client.YNXClient)
-    monkeypatch.setattr(ynx_client, "RCSClient", connect)
     assert script.main() == 1
-    connect.assert_not_called()
+    low_factory.assert_not_called()
+    assert "初期化" in caplog.text
+    assert "rpc_timeout_seconds" in caplog.text
 
 
-def test_direct_entry_defaults_never_connect(device, monkeypatch):
+@pytest.mark.parametrize("case,expected", [
+    ("pose", [PositionType.PULSE]),
+    ("frame", [PositionType.PULSE, PositionType.BASE, PositionType.ROBOT]),
+])
+def test_real_client_checks_settings_at_write_with_mocked_low_level(
+    device, monkeypatch, caplog, case, expected
+):
     from src.client import ynx_client
+    from src.client.services.variable import GetRobotPosVariableResponse, SetRobotPosVariableResponse
+
+    config = deepcopy(device.config)
+    if case == "pose":
+        config["robot_pos_variable"]["pos_config"]["side"] = "INVALID"
+    else:
+        del config["robot_pos_variable"]["frame_aux_no"]
+    device.write(config)
+    low = Mock()
+    low.variables.get_robot_pos_variable.return_value = GetRobotPosVariableResponse(
+        SUCCESS, 14, [0.0] * 6, "info"
+    )
+    stream = MagicMock()
+    stream.__iter__.return_value = iter([(SUCCESS, 15, [0.0] * 6, "info")])
+    low.variables.get_robot_pos_variable_stream.return_value = stream
+    low.variables.set_robot_pos_variable.return_value = SetRobotPosVariableResponse(SUCCESS, 12)
+    monkeypatch.setattr(ynx_client, "RCSClient", Mock(return_value=low))
+    monkeypatch.setattr(script, "YNXClient", ynx_client.YNXClient)
+
+    assert script.main() == 1
+    assert [item.args[1] for item in low.variables.set_robot_pos_variable.call_args_list] == expected
+    assert ("pos_config.side" if case == "pose" else "frame_aux_no") in caplog.text
+    assert "書き込み結果が不明" not in caplog.text
+    stream.cancel.assert_called_once()
+    low.close.assert_called_once()
+
+
+def test_direct_entry_missing_input_closes_client(device, monkeypatch):
     from src import logging_config
+    from src.client import ynx_client
 
     factory = Mock()
     monkeypatch.setattr(ynx_client, "YNXClient", factory)
@@ -280,4 +384,6 @@ def test_direct_entry_defaults_never_connect(device, monkeypatch):
     with pytest.raises(SystemExit) as result:
         runpy.run_path(script.__file__, run_name="__main__")
     assert result.value.code == 1
-    factory._from_config.assert_not_called()
+    factory.assert_called_once()
+    factory.return_value.read_p_value.assert_not_called()
+    factory.return_value.close.assert_called_once()

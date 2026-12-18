@@ -11,6 +11,7 @@ from src.client.exceptions import YNXValidationError
 from src.client.rcs_client import RCSClient
 from src.client.services.increment_move import IncrementMoveGroup
 from src.client.types._position_conversion import _position_data
+from src.client.types.common import StatusCode
 from src.client.types.position import CartesianPos, PosConfig, PositionType
 from src.logging_config import setup_logging
 
@@ -25,8 +26,8 @@ TOOL_NO = 2
 # 送信回数は1以上の整数。同一の移動量が回数分だけ送られる。
 SEND_COUNT = 20
 # CartesianPos(pos=[x, y, z, rx, ry, rz], aux=..., pos_config=PosConfig(...))
-# を設定する。posはfloat型6要素。XYZはmm（0.001 mm = 1 µm）、
-# 回転RX/RY/RZは度。auxは冗長軸の補助情報（有限のfloat）。
+# を設定する。posはintまたはfloatの有限値6要素。XYZはmm（0.001 mm = 1 µm）、
+# 回転RX/RY/RZは度。auxは冗長軸の補助情報（有限の数値）。
 # PosConfigはside, elbow, flip, r180, t180, s180のint32または対応enumと
 # ex1, ex2のboolを指定する。sideは前後、elbowは肘、flipは反転、
 # r180/t180/s180は各軸の180度区分、ex1/ex2は拡張フラグ。
@@ -40,11 +41,11 @@ POSITION_DATA = CartesianPos(
 )
 
 
-def _success(status):
+def _success(status: StatusCode) -> bool:
     return type(status.code) is int and status.code == 1
 
 
-def _settings():
+def _settings() -> IncrementMoveGroup:
     if type(GROUP_NO) is not int or not 0 <= GROUP_NO <= 31:
         raise ValueError("GROUP_NOは0〜31の整数で設定してください。")
     if type(TOOL_NO) is not int or not 0 <= TOOL_NO < 2**32:
@@ -58,21 +59,21 @@ def _settings():
     if not all(
         math.isfinite(value) for value in [*POSITION_DATA.pos, POSITION_DATA.aux]
     ):
-        raise ValueError("POSITION_DATAのposとauxは有限のfloatで設定してください。")
+        raise ValueError("POSITION_DATAのposとauxは有限の数値で設定してください。")
     return IncrementMoveGroup(GROUP_NO, TOOL_NO, PositionType.BASE, POSITION_DATA)
 
 
 class _OperationFailed(Exception):
-    pass
+    """装置の応答が操作続行条件を満たさない。"""
 
 
-def _require(status, name):
+def _require(status: StatusCode, name: str) -> None:
     if not _success(status):
         logger.error("%sが成功しませんでした。status=%r", name, status)
         raise _OperationFailed()
 
 
-def _guard(client):
+def _guard(client: RCSClient) -> None:
     status, _, _, remote = client.mode.get_mode(timeout=TIMEOUT)
     logger.info("get_mode: status=%r remote=%r", status, remote)
     if not _success(status) or type(remote) is not int or remote != 1:
@@ -109,7 +110,7 @@ def _guard(client):
     # raise _OperationFailed()
 
 
-def _run(client, group):
+def _run(client: RCSClient, group: IncrementMoveGroup) -> int:
     off_needed = False
     task_no = None
     result = 1
@@ -161,9 +162,11 @@ def _run(client, group):
                 status, _ = client.increment.stop_increment_move(
                     task_no, timeout=TIMEOUT
                 )
-                _require(status, "StopIncrementMove")
-            except _OperationFailed:
-                result = 1
+                if not _success(status):
+                    logger.error(
+                        "%sが成功しませんでした。status=%r", "StopIncrementMove", status
+                    )
+                    result = 1
             except KeyboardInterrupt:
                 logger.error("StopIncrementMoveが中断されました。")
                 result = 1
@@ -174,12 +177,12 @@ def _run(client, group):
             try:
                 time.sleep(3)  # 少し待ってからサーボOFFを試みる
                 status, _ = client.servo.power_off_servos(timeout=TIMEOUT)
-                _require(status, "サーボOFF")
-            except _OperationFailed:
-                result = 1
-                logger.warning(
-                    "サーボOFF後の状態は不明です。設備の状態を確認してください。"
-                )
+                if not _success(status):
+                    logger.error("%sが成功しませんでした。status=%r", "サーボOFF", status)
+                    result = 1
+                    logger.warning(
+                        "サーボOFF後の状態は不明です。設備の状態を確認してください。"
+                    )
             except KeyboardInterrupt:
                 result = 1
                 logger.error("サーボOFFが中断されました。")
@@ -197,7 +200,12 @@ def _run(client, group):
     return result
 
 
-def main():
+def main() -> int:
+    """設定を検証し、増分移動と必要な後始末を実行する。
+
+    Returns:
+        int: 成功時は0、中断または失敗時は1。
+    """
     setup_logging()
     logger.warning(
         "実行前に周囲の安全と遅延・途絶時のコントローラー動作を確認してください。"

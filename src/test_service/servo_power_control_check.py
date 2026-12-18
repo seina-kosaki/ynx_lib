@@ -15,7 +15,12 @@ logger = logging.getLogger(__name__)
 TIMEOUT = 5
 
 
-def main():
+def main() -> int:
+    """事前確認後にサーボONとOFFを実行する。
+
+    Returns:
+        int: 成功時は0、中断または失敗時は1。
+    """
     setup_logging()
     logger.warning(
         "サーボONを要求します。実行前に設備と周辺の安全を確認してください。"
@@ -87,7 +92,6 @@ def main():
             logger.error("サーボON要求が成功しなかったため終了します。")
             return 1
         wait_interrupted = False
-        off_status_failed = False
         try:
             time.sleep(3)
         except KeyboardInterrupt:

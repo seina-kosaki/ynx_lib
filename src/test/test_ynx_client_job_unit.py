@@ -6,7 +6,7 @@ import pytest
 
 from src.client import ynx_client
 from src.client.exceptions import YNXTransportError, YNXValidationError
-from src.client.services.job_control import JobControlAPI
+from src.client.services.job_control import JobControlAPI, JobStartResponse, WaitForJobEndResponse
 from src.client.types.common import StatusCode
 from src.gen import job_control_pb2
 
@@ -74,6 +74,120 @@ def test_wait_without_start_and_explicit_arguments(job_client):
     assert clock.sleeps == []
     low.jobs.start_job.assert_not_called()
     low.jobs.wait_for_job_end.assert_called_once_with(2, 32767, timeout=1.5)
+
+
+@pytest.mark.parametrize(("job_section", "expected"), [
+    ("", 0),
+    ("job: {}\n", 0),
+    ("job:\n  task_no: 12\n", 12),
+    ("job:\n  task_no: -42\n", -42),
+    ("job:\n  task_no: 4294967296\n", 4294967296),
+])
+def test_configured_default_task_no(job_client, tmp_path, monkeypatch, job_section, expected):
+    _, low, _ = job_client
+    config = tmp_path / "job.yaml"
+    config.write_text(
+        "rpc_timeout_seconds: 5\nservo:\n  remote_poll_interval_seconds: 1\n" + job_section,
+        encoding="utf-8",
+    )
+    client = ynx_client.YNXClient(config)
+    assert client.wait_job_end() == (OK, 456)
+    assert client.wait_job_end(None, 4, 2.5) == (OK, 456)
+    assert client.wait_job_end(7) == (OK, 456)
+    assert low.jobs.wait_for_job_end.call_args_list == [
+        call(expected, -1, timeout=None),
+        call(expected, 4, timeout=2.5),
+        call(7, -1, timeout=None),
+    ]
+
+
+@pytest.mark.parametrize(("line_no", "wait_time"), [(12, 0), (-42, 32767), (0, -1)])
+def test_configured_job_values_and_explicit_overrides(job_client, tmp_path, line_no, wait_time):
+    _, low, _ = job_client
+    config = tmp_path / "job-values.yaml"
+    config.write_text(
+        "rpc_timeout_seconds: 5\nservo:\n  remote_poll_interval_seconds: 1\n"
+        f"job:\n  line_no: {line_no}\n  task_no: 7\n  wait_time: {wait_time}\n",
+        encoding="utf-8",
+    )
+    client = ynx_client.YNXClient(config)
+    client.start_job("default")
+    client.start_job("none", None)
+    client.start_job("override", 0)
+    client.wait_job_end()
+    client.wait_job_end(None, None)
+    client.wait_job_end(0, -1, timeout=2)
+    assert low.jobs.start_job.call_args_list == [
+        call("default", line_no, timeout=5),
+        call("none", line_no, timeout=5),
+        call("override", 0, timeout=5),
+    ]
+    assert low.jobs.wait_for_job_end.call_args_list == [
+        call(7, wait_time, timeout=None),
+        call(7, wait_time, timeout=None),
+        call(0, -1, timeout=2),
+    ]
+
+
+@pytest.mark.parametrize("job_section", [
+    "job: null\n", "job: []\n", "job: 3\n",
+    "job:\n  task_no: null\n", "job:\n  task_no: true\n",
+    "job:\n  task_no: 1.0\n", "job:\n  task_no: '1'\n",
+    "job:\n  task_no: []\n",
+    "job:\n  line_no: null\n", "job:\n  line_no: true\n",
+    "job:\n  line_no: '1'\n", "job:\n  line_no: 1.0\n",
+    "job:\n  wait_time: null\n", "job:\n  wait_time: false\n",
+    "job:\n  wait_time: '1'\n", "job:\n  wait_time: 1.0\n",
+    "job:\n  wait_time: -2\n", "job:\n  wait_time: 32768\n",
+])
+def test_invalid_job_config_rejected_before_connection(tmp_path, monkeypatch, job_section):
+    config = tmp_path / "invalid.yaml"
+    config.write_text(
+        "rpc_timeout_seconds: 5\nservo:\n  remote_poll_interval_seconds: 1\n" + job_section,
+        encoding="utf-8",
+    )
+    factory = Mock()
+    monkeypatch.setattr(ynx_client, "RCSClient", factory)
+    with pytest.raises(ynx_client.YNXError, match="job"):
+        ynx_client.YNXClient(config)
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize("task_no", [True, False, 1.0, "1", [], {}])
+def test_invalid_explicit_task_no_does_not_wait_or_send(job_client, task_no):
+    client, low, clock = job_client
+    client.start_job("sample")
+    with pytest.raises(YNXValidationError, match="task_no"):
+        client.wait_job_end(task_no)
+    assert clock.sleeps == []
+    low.jobs.wait_for_job_end.assert_not_called()
+
+
+def test_private_operations_remain_importable_from_original_module():
+    from src.client._increment_move_operations import _IncrementMoveOperations
+    from src.client._job_operations import _JobOperations
+    from src.client._robot_pos_operations import _RobotPosOperations
+    from src.client._servo_operations import _ServoOperations
+
+    assert ynx_client._IncrementMoveOperations is _IncrementMoveOperations
+    assert ynx_client._JobOperations is _JobOperations
+    assert ynx_client._RobotPosOperations is _RobotPosOperations
+    assert ynx_client._ServoOperations is _ServoOperations
+
+
+def test_low_level_task_no_remains_required():
+    api = object.__new__(JobControlAPI)
+    with pytest.raises(TypeError):
+        api.wait_for_job_end()
+
+
+def test_default_task_no_preserves_start_delay_and_status_9(job_client):
+    client, low, clock = job_client
+    low.jobs.wait_for_job_end.return_value = SimpleNamespace(status=NOT_BUSY, timestamp=456)
+    assert client.start_job("sample") == (OK, 123)
+    assert client.wait_job_end() == (NOT_BUSY, 456)
+    assert clock.sleeps == pytest.approx([0.3])
+    low.jobs.wait_for_job_end.assert_called_once_with(0, -1, timeout=None)
 
 
 def test_most_recent_success_not_failed_start_sets_deadline(job_client):
@@ -223,6 +337,5 @@ def test_low_level_start_validation_is_preserved(job_client, job_name, line_no):
 
 
 def test_public_type_annotations():
-    expected = tuple[StatusCode, int | None]
-    assert get_type_hints(ynx_client.YNXClient.start_job)["return"] == expected
-    assert get_type_hints(ynx_client.YNXClient.wait_job_end)["return"] == expected
+    assert get_type_hints(ynx_client.YNXClient.start_job)["return"] is JobStartResponse
+    assert get_type_hints(ynx_client.YNXClient.wait_job_end)["return"] is WaitForJobEndResponse

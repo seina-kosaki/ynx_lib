@@ -6,6 +6,15 @@ from ..exceptions import YNXValidationError
 from .position import AxesPos, CartesianPos, PosConfig, PositionType, PulsePos
 
 
+def _float_input(value, name):
+    if type(value) not in (int, float):
+        raise YNXValidationError(f"{name} はintまたはfloatで指定してください")
+    try:
+        return float(value)
+    except OverflowError as exc:
+        raise YNXValidationError(f"{name} はfloatに変換できる数値で指定してください") from exc
+
+
 def _position_data(position_type, data, *, allow_tool=False):
     """位置型に対応するprotobufフィールド名と値を検証・生成する。
 
@@ -36,18 +45,13 @@ def _position_data(position_type, data, *, allow_tool=False):
                 )
         return field, position_types_pb2.PulsePos(pos=data.pos)
     if isinstance(data, AxesPos):
-        for value in data.pos:
-            if type(value) is not float:
-                raise YNXValidationError("position_data.pos はfloat型で指定してください")
-        return field, position_types_pb2.AxesPos(pos=data.pos)
+        values = [_float_input(value, "position_data.pos") for value in data.pos]
+        return field, position_types_pb2.AxesPos(pos=values)
 
     if len(data.pos) != 6:
         raise YNXValidationError("CartesianPos.pos は6要素で指定してください")
-    for value in data.pos:
-        if type(value) is not float:
-            raise YNXValidationError("CartesianPos.pos はfloat型で指定してください")
-    if type(data.aux) is not float:
-        raise YNXValidationError("CartesianPos.aux はfloat型で指定してください")
+    position = [_float_input(value, "CartesianPos.pos") for value in data.pos]
+    aux = _float_input(data.aux, "CartesianPos.aux")
     config = data.pos_config
     if not isinstance(config, PosConfig):
         raise YNXValidationError("CartesianPos.pos_config はPosConfig型で指定してください")
@@ -62,12 +66,12 @@ def _position_data(position_type, data, *, allow_tool=False):
         if type(value) is not bool:
             raise YNXValidationError(f"pos_config.{name} はbool型で指定してください")
         values[name] = value
-    x, y, z, rx, ry, rz = data.pos
+    x, y, z, rx, ry, rz = position
     return field, position_types_pb2.CartesianPos(
         pos=position_types_pb2.Frame(
             point=position_types_pb2.Point(x=x, y=y, z=z),
             orient=position_types_pb2.Euler(rx=rx, ry=ry, rz=rz),
         ),
-        aux=data.aux,
+        aux=aux,
         pos_config=position_types_pb2.PosConfig(**values),
     )

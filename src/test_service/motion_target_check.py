@@ -9,7 +9,8 @@ if __package__ in (None, ""):
 from src.client.exceptions import YNXValidationError
 from src.client.rcs_client import RCSClient
 from src.client.services.target_control import LinearSpeedAttr
-from src.client.types._position_conversion import _position_data
+from src.client.types._position_conversion import _float_input, _position_data
+from src.client.types.common import StatusCode
 from src.client.types.position import CartesianPos, PosConfig, PositionType  # noqa: F401
 from src.logging_config import setup_logging
 
@@ -20,20 +21,20 @@ TIMEOUT = 5
 # CLEAR_GROUP_BITは対象グループのキューだけを消去する値を設備仕様で確認する。
 GROUP_NO = 0
 TOOL_NO = 2
-CLEAR_GROUP_BIT = None
-# 共通直線速度（mm/秒）は正の有限floatを設定する。
-SPEED_MM_PER_SEC = None
+CLEAR_GROUP_BIT: int | None = None
+# 共通直線速度（mm/秒）は正の有限intまたはfloatを設定する。
+SPEED_MM_PER_SEC: float | None = None
 # 3点のBASE絶対位置をCartesianPosで設定する。
-# posは[x, y, z, rx, ry, rz]の有限floatで、XYZはmm、回転は度。
-# auxは有限float、pos_configは設備に合わせたPosConfigを各点に指定する。
-TARGETS = None
+# posは[x, y, z, rx, ry, rz]の有限intまたはfloatで、XYZはmm、回転は度。
+# auxは有限数値、pos_configは設備に合わせたPosConfigを各点に指定する。
+TARGETS: list[CartesianPos] | tuple[CartesianPos, ...] | None = None
 
 
 class _OperationFailed(Exception):
-    pass
+    """装置の応答が操作続行条件を満たさない。"""
 
 
-def _settings():
+def _settings() -> None:
     if type(GROUP_NO) is not int or not 0 <= GROUP_NO < 2**31:
         raise ValueError("GROUP_NOは0以上のint32で設定してください。")
     if type(TOOL_NO) is not int or not -(2**31) <= TOOL_NO < 2**31:
@@ -42,12 +43,12 @@ def _settings():
         raise ValueError(
             "CLEAR_GROUP_BITは対象グループの0以外のuint32で設定してください。"
         )
-    if (
-        type(SPEED_MM_PER_SEC) is not float
-        or not math.isfinite(SPEED_MM_PER_SEC)
-        or SPEED_MM_PER_SEC <= 0
-    ):
-        raise ValueError("SPEED_MM_PER_SECは正の有限floatで設定してください。")
+    try:
+        speed = _float_input(SPEED_MM_PER_SEC, "SPEED_MM_PER_SEC")
+    except YNXValidationError as exc:
+        raise ValueError("SPEED_MM_PER_SECは正の有限数値で設定してください。") from exc
+    if not math.isfinite(speed) or speed <= 0:
+        raise ValueError("SPEED_MM_PER_SECは正の有限数値で設定してください。")
     if not isinstance(TARGETS, (list, tuple)) or len(TARGETS) != 3:
         raise ValueError("TARGETSに3点のCartesianPosを設定してください。")
     for index, target in enumerate(TARGETS, 1):
@@ -59,13 +60,13 @@ def _settings():
             raise ValueError(f"TARGETSの{index}点目は有限値で設定してください。")
 
 
-def _require(status, name):
+def _require(status: StatusCode, name: str) -> None:
     if type(status.code) is not int or status.code != 1:
         logger.error("%sが失敗しました: status=%r", name, status)
         raise _OperationFailed()
 
 
-def _guard(client):
+def _guard(client: RCSClient) -> None:
     status, _, _, remote = client.mode.get_mode(timeout=TIMEOUT)
     logger.info("get_mode: status=%r remote=%r", status, remote)
     _require(status, "get_mode")
@@ -93,49 +94,65 @@ def _guard(client):
         raise _OperationFailed()
 
 
-def _cleanup(client, phase):
-    operations = {
-        "registration": [
-            ("サーボOFF", lambda: client.servo.power_off_servos(timeout=TIMEOUT)),
-            (
-                "キュー消去",
-                lambda: client.target.clear_target(CLEAR_GROUP_BIT, timeout=TIMEOUT),
-            ),
-        ],
-        "motion": [
-            ("動作中止", lambda: client.motion.abort_motion(timeout=TIMEOUT)),
-            (
-                "キュー消去",
-                lambda: client.target.clear_target(CLEAR_GROUP_BIT, timeout=TIMEOUT),
-            ),
-        ],
-        "complete": [
-            ("動作停止", lambda: client.motion.stop_motion(timeout=TIMEOUT)),
-            (
-                "キュー消去",
-                lambda: client.target.clear_target(CLEAR_GROUP_BIT, timeout=TIMEOUT),
-            ),
-            ("サーボOFF", lambda: client.servo.power_off_servos(timeout=TIMEOUT)),
-        ],
-    }
+def _cleanup(client: RCSClient, phase: str) -> bool:
+    assert CLEAR_GROUP_BIT is not None
+    if phase not in ("registration", "motion", "complete"):
+        raise KeyError(phase)
+
     success = True
-    for name, operation in operations[phase]:
-        try:
-            status, timestamp = operation()
-            logger.info("%s: status=%r timestamp=%r", name, status, timestamp)
-            _require(status, name)
-        except _OperationFailed:
+    try:
+        if phase == "registration":
+            name = "サーボOFF"
+            status, timestamp = client.servo.power_off_servos(timeout=TIMEOUT)
+        elif phase == "motion":
+            name = "動作中止"
+            status, timestamp = client.motion.abort_motion(timeout=TIMEOUT)
+        else:
+            name = "動作停止"
+            status, timestamp = client.motion.stop_motion(timeout=TIMEOUT)
+        logger.info("%s: status=%r timestamp=%r", name, status, timestamp)
+        if type(status.code) is not int or status.code != 1:
+            logger.error("%sが失敗しました: status=%r", name, status)
             success = False
+    except KeyboardInterrupt:
+        logger.error("%sが中断されました。", name)
+        success = False
+    except Exception as exc:  # noqa: BLE001
+        logger.error("%sに失敗しました: %s", name, type(exc).__name__)
+        success = False
+
+    try:
+        status, timestamp = client.target.clear_target(CLEAR_GROUP_BIT, timeout=TIMEOUT)
+        logger.info("%s: status=%r timestamp=%r", "キュー消去", status, timestamp)
+        if type(status.code) is not int or status.code != 1:
+            logger.error("%sが失敗しました: status=%r", "キュー消去", status)
+            success = False
+    except KeyboardInterrupt:
+        logger.error("%sが中断されました。", "キュー消去")
+        success = False
+    except Exception as exc:  # noqa: BLE001
+        logger.error("%sに失敗しました: %s", "キュー消去", type(exc).__name__)
+        success = False
+
+    if phase == "complete":
+        try:
+            status, timestamp = client.servo.power_off_servos(timeout=TIMEOUT)
+            logger.info("%s: status=%r timestamp=%r", "サーボOFF", status, timestamp)
+            if type(status.code) is not int or status.code != 1:
+                logger.error("%sが失敗しました: status=%r", "サーボOFF", status)
+                success = False
         except KeyboardInterrupt:
-            logger.error("%sが中断されました。", name)
+            logger.error("%sが中断されました。", "サーボOFF")
             success = False
         except Exception as exc:  # noqa: BLE001
-            logger.error("%sに失敗しました: %s", name, type(exc).__name__)
+            logger.error("%sに失敗しました: %s", "サーボOFF", type(exc).__name__)
             success = False
     return success
 
 
-def _run(client):
+def _run(client: RCSClient) -> int:
+    assert SPEED_MM_PER_SEC is not None
+    assert TARGETS is not None
     phase = "registration"
     success = False
     try:
@@ -220,7 +237,12 @@ def _run(client):
     return 0
 
 
-def main():
+def main() -> int:
+    """設定を検証し、ターゲット動作と必要な後始末を実行する。
+
+    Returns:
+        int: 成功時は0、中断または失敗時は1。
+    """
     setup_logging()
     logger.warning(
         "実行前に動作停止・キュー空・他操作の排除と設備周辺の安全を確認してください。"

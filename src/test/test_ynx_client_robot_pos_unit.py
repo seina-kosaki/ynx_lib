@@ -42,7 +42,7 @@ def test_position_types_and_proto_requests(position_client, kind):
     client = create()
     position = [1, 2] if kind == "pulse" else [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
     kwargs = {"frame_aux_no": 8} if kind == "user" else {}
-    assert getattr(client, f"set_robot_pos_{kind}")(10, position, **kwargs) == (
+    assert getattr(client, f"write_p_value_{kind}")(10, position, **kwargs) == (
         StatusCode(1, "STATUS_SUCCESS"), 123
     )
     request = api.stub.SetRobotPosVariable.call_args.args[0]
@@ -64,31 +64,71 @@ def test_position_types_and_proto_requests(position_client, kind):
                 data.pos.orient.rx, data.pos.orient.ry, data.pos.orient.rz] == position
 
 
+def test_integer_cartesian_position_is_converted_without_mutation(position_client):
+    create, _, api = position_client
+    position = [1, 2.5, 3, 4, 5, 6]
+    original = position.copy()
+    create().write_p_value_base(10, position)
+    point = api.stub.SetRobotPosVariable.call_args.args[0].base.pos.point
+    assert (point.x, point.y, point.z) == (1.0, 2.5, 3.0)
+    assert position == original and type(position[0]) is int
+
+
+@pytest.mark.parametrize("kind", ["base", "robot", "user", "tool"])
+def test_numeric_cartesian_and_aux_overrides(position_client, kind):
+    create, config, api = position_client
+    config["robot"]["use_redundant_axis"] = True
+    config["robot"]["aux"] = 0
+    client = create(config)
+    position = [1, 2.5, 3, 4, 5, 6]
+    getattr(client, f"write_p_value_{kind}")(1, position, aux=2)
+    item = getattr(api.stub.SetRobotPosVariable.call_args.args[0], kind)
+    assert item.aux == 2.0 and item.pos.point.x == 1.0 and item.pos.point.y == 2.5
+    assert type(position[0]) is int
+    for bad in (True, "1", 10**400):
+        api.stub.SetRobotPosVariable.reset_mock()
+        with pytest.raises(YNXValidationError):
+            getattr(client, f"write_p_value_{kind}")(1, position, aux=bad)
+        api.stub.SetRobotPosVariable.assert_not_called()
+        with pytest.raises(YNXValidationError):
+            getattr(client, f"write_p_value_{kind}")(1, [bad] + position[1:])
+        api.stub.SetRobotPosVariable.assert_not_called()
+
+
+@pytest.mark.parametrize("bad", [True, "1", 10**400])
+def test_invalid_numeric_yaml_aux_rejected_before_rpc(position_client, bad):
+    create, config, api = position_client
+    config["robot"].update(use_redundant_axis=True, aux=bad)
+    with pytest.raises(ynx_client.YNXError, match="aux"):
+        create(config).write_p_value_base(1, [0] * 6)
+    api.stub.SetRobotPosVariable.assert_not_called()
+
+
 def test_partial_overrides_and_unchanged_defaults(position_client):
     create, config, api = position_client
     client = create()
     position = [0.0] * 6
     original = deepcopy(client._robot_pos_config)
-    client.set_robot_pos_user(2, position, tool_no=2, frame_aux_no=3,
+    client.write_p_value_user(2, position, tool_no=2, frame_aux_no=3,
                               pos_config={"side": "BACK", "ex1": True}, timeout=2.5)
     request = api.stub.SetRobotPosVariable.call_args.args[0]
     assert (request.tool_no, request.frame_aux_no) == (2, 3)
     assert request.user.pos_config.side == PosConfigSide.BACK
     assert request.user.pos_config.ex1 and request.user.pos_config.elbow == 1
     assert api.stub.SetRobotPosVariable.call_args.kwargs["timeout"] == 2.5
-    assert client._robot_pos_config == original == config["robot_pos_variable"]
-    client.set_robot_pos_base(3, position)
+    assert client._robot_pos_config == original == config["robot"]
+    client.write_p_value_base(3, position)
     assert api.stub.SetRobotPosVariable.call_args.args[0].base.pos_config.side == PosConfigSide.FRONT
 
 
 def test_yaml_tool_and_user_frame_and_per_call_override(position_client):
     create, config, api = position_client
-    config["robot_pos_variable"].update({"tool_no": 5, "frame_aux_no": 9})
+    config["robot"].update({"tool_no": 5, "frame_aux_no": 9})
     client = create(config)
-    client.set_robot_pos_user(1, [0.0] * 6)
+    client.write_p_value_user(1, [0.0] * 6)
     request = api.stub.SetRobotPosVariable.call_args.args[0]
     assert (request.tool_no, request.frame_aux_no) == (5, 9)
-    client.set_robot_pos_user(1, [0.0] * 6, tool_no=0, frame_aux_no=0)
+    client.write_p_value_user(1, [0.0] * 6, tool_no=0, frame_aux_no=0)
     request = api.stub.SetRobotPosVariable.call_args.args[0]
     assert (request.tool_no, request.frame_aux_no) == (0, 0)
     assert request.HasField("frame_aux_no")
@@ -96,29 +136,27 @@ def test_yaml_tool_and_user_frame_and_per_call_override(position_client):
 
 def test_missing_section_only_blocks_new_methods(position_client):
     create, config, api = position_client
-    del config["robot_pos_variable"]
+    del config["robot"]
     client = create(config)
     client.servo_service.power_off_servos.return_value = SimpleNamespace(
         status=StatusCode(1, "STATUS_SUCCESS"), timestamp=5
     )
     assert client.servo_off() == (StatusCode(1, "STATUS_SUCCESS"), 5)
-    with pytest.raises(ynx_client.YNXError, match="robot_pos_variable"):
-        client.set_robot_pos_pulse(1, [1], tool_no=0)
-    api.stub.SetRobotPosVariable.assert_not_called()
+    client.write_p_value_pulse(1, [1], tool_no=0)
 
 
 def test_incomplete_settings_can_be_overridden_and_pulse_ignores_cartesian(position_client):
     create, config, api = position_client
-    config["robot_pos_variable"] = {"pos_config": "invalid", "use_redundant_axis": "invalid"}
+    config["robot"] = {"pos_config": {"side": "invalid"}, "use_redundant_axis": "invalid"}
     client = create(config)
-    client.set_robot_pos_pulse(1, [1], tool_no=4)
+    client.write_p_value_pulse(1, [1], tool_no=4)
     assert api.stub.SetRobotPosVariable.call_args.args[0].tool_no == 4
-    config["robot_pos_variable"] = {"use_redundant_axis": True}
+    config["robot"] = {"use_redundant_axis": True}
     client = create(config)
     overrides = {"side": "BACK", "elbow": "UPPER", "flip": "NO_FLIP",
                  "r180": "LESS_THAN_180", "t180": "LESS_THAN_180",
                  "s180": "LESS_THAN_180", "ex1": False, "ex2": False}
-    client.set_robot_pos_base(1, [0.0] * 6, tool_no=4, aux=1.5, pos_config=overrides)
+    client.write_p_value_base(1, [0.0] * 6, tool_no=4, aux=1.5, pos_config=overrides)
     assert api.stub.SetRobotPosVariable.call_args.args[0].base.aux == 1.5
 
 
@@ -126,20 +164,21 @@ def test_redundant_axis_values_and_conflicts(position_client):
     create, config, api = position_client
     client = create()
     with pytest.raises(YNXValidationError, match="aux"):
-        client.set_robot_pos_base(1, [0.0] * 6, aux=1.5)
+        client.write_p_value_base(1, [0.0] * 6, aux=1.5)
     api.stub.SetRobotPosVariable.assert_not_called()
-    config["robot_pos_variable"]["use_redundant_axis"] = True
+    config["robot"]["use_redundant_axis"] = True
+    config["robot"].pop("aux", None)
     client = create(config)
     with pytest.raises(ynx_client.YNXError, match="aux"):
-        client.set_robot_pos_base(1, [0.0] * 6)
-    config["robot_pos_variable"]["aux"] = 2.5
+        client.write_p_value_base(1, [0.0] * 6)
+    config["robot"]["aux"] = 2.5
     client = create(config)
-    client.set_robot_pos_base(1, [0.0] * 6)
+    client.write_p_value_base(1, [0.0] * 6)
     assert api.stub.SetRobotPosVariable.call_args.args[0].base.aux == 2.5
-    client.set_robot_pos_base(1, [0.0] * 6, aux=3.5)
+    client.write_p_value_base(1, [0.0] * 6, aux=3.5)
     assert api.stub.SetRobotPosVariable.call_args.args[0].base.aux == 3.5
     with pytest.raises(YNXValidationError, match="aux"):
-        client.set_robot_pos_base(1, [0.0] * 6, aux=1)
+        client.write_p_value_base(1, [0.0] * 6, aux=True)
 
 
 @pytest.mark.parametrize("change", [
@@ -151,10 +190,10 @@ def test_redundant_axis_values_and_conflicts(position_client):
 ])
 def test_invalid_yaml_is_rejected_at_call(position_client, change):
     create, config, api = position_client
-    config["robot_pos_variable"].update(change)
+    config["robot"].update(change)
     client = create(config)
     with pytest.raises(ynx_client.YNXError):
-        client.set_robot_pos_base(1, [0.0] * 6)
+        client.write_p_value_base(1, [0.0] * 6)
     api.stub.SetRobotPosVariable.assert_not_called()
 
 
@@ -166,7 +205,7 @@ def test_invalid_yaml_is_rejected_at_call(position_client, change):
 def test_invalid_arguments_are_not_sent(position_client, kwargs):
     create, _, api = position_client
     with pytest.raises(YNXValidationError):
-        create().set_robot_pos_base(1, [0.0] * 6, **kwargs)
+        create().write_p_value_base(1, [0.0] * 6, **kwargs)
     api.stub.SetRobotPosVariable.assert_not_called()
 
 
@@ -174,16 +213,17 @@ def test_missing_frame_and_invalid_position_are_not_sent(position_client):
     create, _, api = position_client
     client = create()
     with pytest.raises(ynx_client.YNXError, match="frame_aux_no"):
-        client.set_robot_pos_user(1, [0.0] * 6)
+        client.write_p_value_user(1, [0.0] * 6)
     with pytest.raises(YNXValidationError):
-        client.set_robot_pos_base(1, [0, 0, 0, 0, 0, 0])
+        client.write_p_value_base(1, [True, 0, 0, 0, 0, 0])
     with pytest.raises(YNXValidationError):
-        client.set_robot_pos_pulse(1, [True])
+        client.write_p_value_pulse(1, [True])
     api.stub.SetRobotPosVariable.assert_not_called()
 
 
+@pytest.mark.parametrize("kind", ["pulse", "base", "robot", "user", "tool"])
 @pytest.mark.parametrize("failure", ["status", "transport"])
-def test_status_and_transport_errors(position_client, failure):
+def test_status_and_transport_errors(position_client, failure, kind):
     create, _, api = position_client
     client = create()
     if failure == "status":
@@ -195,9 +235,94 @@ def test_status_and_transport_errors(position_client, failure):
         client.variables_service.set_robot_pos_variable.side_effect = YNXTransportError(
             "通信失敗", api_name="test", grpc_status_name=None, grpc_status_code=None, details=None
         )
-    with pytest.raises(ynx_client.YNXError) as error:
-        client.set_robot_pos_pulse(1, [1])
+    method = getattr(client, f"write_p_value_{kind}")
+    position = [1] if kind == "pulse" else [0.0] * 6
+    kwargs = {"frame_aux_no": 1} if kind == "user" else {}
     if failure == "status":
-        assert error.value.status.code == 2 and error.value.timestamp == 456
+        result = method(1, position, **kwargs)
+        assert result.status.code == 2 and result.timestamp == 456
     else:
+        with pytest.raises(ynx_client.YNXError) as error:
+            method(1, position, **kwargs)
         assert isinstance(error.value.__cause__, YNXTransportError)
+
+
+@pytest.mark.parametrize("kind", ["base", "robot", "user", "tool"])
+def test_redundant_axis_per_call_override(position_client, kind):
+    create, config, api = position_client
+    config["robot"]["aux"] = 2.5
+    client = create(config)
+    method = getattr(client, f"write_p_value_{kind}")
+    frame = {"frame_aux_no": 1} if kind == "user" else {}
+    method(1, [0.0] * 6, use_redundant_axis=True, **frame)
+    assert getattr(api.stub.SetRobotPosVariable.call_args.args[0], kind).aux == 2.5
+    method(1, [0.0] * 6, use_redundant_axis=False, **frame)
+    assert getattr(api.stub.SetRobotPosVariable.call_args.args[0], kind).aux == 0.0
+    with pytest.raises(YNXValidationError):
+        method(1, [0.0] * 6, use_redundant_axis=1, **frame)
+
+
+def test_legacy_merge_and_shared_frame(position_client):
+    create, config, api = position_client
+    robot = config.pop("robot")
+    config["robot_pos_variable"] = {"tool_no": robot["tool_no"], "pos_config": {"side": "FRONT"}}
+    config["increment_move_set"].update(robot)
+    config["robot"] = {"frame_aux_no": 7, "aux": None}
+    client = create(config)
+    client.write_p_value_user(1, [0.0] * 6)
+    request = api.stub.SetRobotPosVariable.call_args.args[0]
+    assert request.frame_aux_no == 7
+    assert client._robot_pos_config["pos_config"] == robot["pos_config"]
+
+
+@pytest.mark.parametrize("left,right", [
+    ("robot", "robot_pos_variable"),
+    ("robot", "increment_move_set"),
+    ("robot_pos_variable", "increment_move_set"),
+])
+@pytest.mark.parametrize("key,first,second", [
+    ("tool_no", 1, 2),
+    ("use_redundant_axis", False, 0),
+    ("pos_config", {"side": "FRONT"}, {"side": "BACK"}),
+    ("pos_config", {"ex1": False}, {"ex1": None}),
+])
+def test_shared_config_conflict_before_connection(position_client, monkeypatch, left, right, key, first, second):
+    create, config, _ = position_client
+    config.pop("robot")
+    config["increment_move_set"] = {}
+    config.setdefault(left, {})[key] = first
+    config.setdefault(right, {})[key] = second
+    factory = Mock()
+    monkeypatch.setattr(ynx_client, "RCSClient", factory)
+    with pytest.raises(ynx_client.YNXError, match="競合"):
+        create(config)
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize("section,value", [
+    ("robot", None), ("monitor", []), ("increment_move_set", 3),
+    ("robot_pos_variable", "bad"), ("robot.pos_config", None),
+])
+def test_structural_errors_before_connection(position_client, monkeypatch, section, value):
+    create, config, _ = position_client
+    if section == "robot.pos_config":
+        config["robot"]["pos_config"] = value
+    else:
+        config[section] = value
+    factory = Mock()
+    monkeypatch.setattr(ynx_client, "RCSClient", factory)
+    with pytest.raises(ynx_client.YNXError):
+        create(config)
+    factory.assert_not_called()
+
+
+def test_nullable_values_and_deferred_null_pose(position_client):
+    create, config, api = position_client
+    config["robot"].update(frame_aux_no=None, aux=None)
+    config["robot"]["pos_config"]["side"] = None
+    client = create(config)
+    client.write_p_value_pulse(1, [1])
+    assert not api.stub.SetRobotPosVariable.call_args.args[0].HasField("frame_aux_no")
+    with pytest.raises(ynx_client.YNXError, match="side"):
+        client.write_p_value_base(1, [0.0] * 6)
+    client.write_p_value_base(1, [0.0] * 6, pos_config={"side": "FRONT"})

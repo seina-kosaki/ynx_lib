@@ -7,10 +7,9 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from src.client.ynx_client import YNXError
 from src.client.types.common import StatusCode
-from src.test_client import servo_on_off_check as script
-
+from src.client.ynx_client import YNXError
+from src.test_client.workflows import servo_on_off_workflow_check as script
 
 SUCCESS = StatusCode(1, "STATUS_SUCCESS")
 FAILURE = StatusCode(2, "STATUS_UNKNOWN_ERROR")
@@ -38,11 +37,27 @@ def test_success_uses_config_waits_then_off_and_closes(device, caplog):
     client.close.side_effect = lambda: events.append("close")
     assert script.main() == 0
     assert factory.call_args == call(script.CONFIG_PATH)
-    assert script.CONFIG_PATH == Path(script.__file__).resolve().parents[2] / "configs" / "ynx.yaml"
+    assert script.CONFIG_PATH == Path(script.__file__).resolve().parents[3] / "configs" / "ynx.yaml"
     assert events == ["on", ("wait", 3), "off", "close"]
     assert client.mock_calls == [call.servo_on(), call.servo_off(), call.close()]
     for text in ("servo_on", "servo_off", repr(SUCCESS), "timestamp=12", "timestamp=13"):
         assert text in caplog.text
+
+
+def test_returned_on_failure_status_does_not_skip_wait_or_off(device, caplog):
+    client, _ = device
+    client.servo_on.return_value = (FAILURE, 21)
+
+    assert script.main() == 1
+
+    assert client.mock_calls == [
+        call.servo_on(),
+        call.servo_off(),
+        call.close(),
+    ]
+    script.time.sleep.assert_called_once_with(3)
+    assert repr(FAILURE) in caplog.text
+    assert "timestamp=21" in caplog.text
 
 
 @pytest.mark.parametrize("failure,reason", [
@@ -88,6 +103,16 @@ def test_off_failure_is_not_retried_and_closes(device, caplog, failure, reason):
     assert "private details" not in caplog.text
     if isinstance(failure, YNXError) and failure.status is not None:
         assert repr(FAILURE) in caplog.text and "timestamp=22" in caplog.text
+
+
+def test_off_failure_status_is_not_success_and_closes(device, caplog):
+    client, _ = device
+    client.servo_off.return_value = (FAILURE, 22)
+
+    assert script.main() == 1
+    assert client.mock_calls == [call.servo_on(), call.servo_off(), call.close()]
+    assert "servo_off" in caplog.text
+    assert repr(FAILURE) in caplog.text and "timestamp=22" in caplog.text
 
 
 def test_wait_interrupted_and_off_fails(device, caplog):
@@ -158,7 +183,7 @@ def test_real_ynx_client_with_mocked_low_level(monkeypatch, caplog, failure_poin
 @pytest.mark.parametrize("on_failure,expected", [(False, 0), (True, 1)])
 def test_direct_file_entry_point_without_hardware(monkeypatch, on_failure, expected):
     import src.client.ynx_client as client_module
-    import src.logging_config as logging_config
+    from src import logging_config
 
     client = Mock()
     client.servo_on.return_value = (SUCCESS, 12)
@@ -169,7 +194,7 @@ def test_direct_file_entry_point_without_hardware(monkeypatch, on_failure, expec
     monkeypatch.setattr(client_module, "YNXClient", factory)
     monkeypatch.setattr(logging_config, "setup_logging", Mock())
     monkeypatch.setattr(script.time, "sleep", Mock())
-    root = str(Path(script.__file__).resolve().parents[2])
+    root = str(Path(script.__file__).resolve().parents[3])
     monkeypatch.setattr(sys, "path", [p for p in sys.path if str(Path(p).resolve()) != root])
     with pytest.raises(SystemExit) as exit_info:
         runpy.run_path(script.__file__, run_name="__main__")

@@ -1,52 +1,125 @@
 import logging
 import math
-import time
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import Any, cast
 
 from .exceptions import YNXTransportError, YNXValidationError
 from .rcs_client import RCSClient
-from .services.increment_move import IncrementMoveAPI, IncrementMoveGroup, _uint32
-from .services.increment_move import _int32 as _increment_int32
-from .services.io import _READ_ADDRESS_RANGES, _UINT32_MAX, _validate_address
-from .services.variable import GetRobotPosVariableResponse, _int32
-from .types.common import StatusCode
-from .types.position import (
-    AxesPos,
-    CartesianPos,
-    PosConfig,
-    PosConfigAngle180,
-    PosConfigElbow,
-    PosConfigFlip,
-    PosConfigSide,
-    PositionType,
-    PulsePos,
+from .services._stream_validation import validate_rate
+from .services.alarm_control import ClearAlarmErrorResponse, GetAlarmErrorResponse
+from .services.increment_move import (
+    IncrementMoveAPI,
+    SetIncrementMoveResponse,
+    StartIncrementMoveResponse,
+    StopIncrementMoveResponse,
 )
+from .services.io import (
+    _READ_ADDRESS_RANGES,
+    _UINT32_MAX,
+    GetIOStatusResponse,
+    IOStatusStream,
+    SetIOStatusResponse,
+    _validate_address,
+)
+from .services.job_control import JobStartResponse, WaitForJobEndResponse
+from .services.realtime_monitor import (
+    GetAxesPosResponse,
+    GetAxesPosStreamResponse,
+    GetCartesianPosResponse,
+    GetCartesianPosStreamResponse,
+    GetFeedbackAxesPosResponse,
+    GetFeedbackAxesPosStreamResponse,
+    GetFeedbackCartesianPosResponse,
+    GetFeedbackCartesianPosStreamResponse,
+    GetFeedbackPulseResponse,
+    GetFeedbackPulseStreamResponse,
+    GetFeedbackTorqueResponse,
+    GetFeedbackTorqueStreamResponse,
+    GetPulseResponse,
+    GetPulseStreamResponse,
+    RealtimeMonitorStream,
+    _validate_pos_type,
+    _validate_unit_type,
+)
+from .services.servo_power_control import PowerOffServosResponse, PowerOnServosResponse
+from .services.variable import (
+    GetByteVariableResponse,
+    GetByteVariableStreamResponse,
+    GetDoubleVariableResponse,
+    GetDoubleVariableStreamResponse,
+    GetIntegerVariableResponse,
+    GetIntegerVariableStreamResponse,
+    GetRealVariableResponse,
+    GetRealVariableStreamResponse,
+    GetRobotPosVariableResponse,
+    GetRobotPosVariableStreamResponse,
+    GetStringVariableResponse,
+    GetStringVariableStreamResponse,
+    SetByteVariableResponse,
+    SetDoubleVariableResponse,
+    SetIntegerVariableResponse,
+    SetRealVariableResponse,
+    SetRobotPosVariableResponse,
+    SetStringVariableResponse,
+    VariableStream,
+    _int32,
+)
+from .types.common import StatusCode
+from .types.position import PositionType, TorqueUnit
 
 logger = logging.getLogger(__name__)
 
 
 class YNXError(Exception):
-    def __init__(self, message, *, status=None, timestamp=None):
+    """YNXClientの操作または設定に関するエラーです。
+
+    Attributes:
+        status (StatusCode | None): エラー応答に含まれるコントローラーのステータス。
+
+        timestamp (int | None): エラー応答に含まれる時刻。未設定または応答なしの場合はNone。
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: StatusCode | None = None,
+        timestamp: int | None = None,
+    ) -> None:
+        """エラー内容と、取得済みであればコントローラー応答を保持します。
+
+        Args:
+            message (str): 利用者に提示するエラー内容。
+
+            status (StatusCode | None): 関連する応答ステータス。省略時はNoneです。
+
+            timestamp (int | None): 関連する応答時刻。省略時はNoneです。
+        """
         super().__init__(message)
         self.status = status
         self.timestamp = timestamp
 
 
-def _positive_number(value, name):
+def _positive_number(value: object, name: str) -> int | float:
     try:
-        valid = type(value) in (int, float) and math.isfinite(value) and value > 0
+        numeric_value = cast(int | float, value)
+        valid = (
+            type(value) in (int, float)
+            and math.isfinite(numeric_value)
+            and numeric_value > 0
+        )
     except OverflowError:
         valid = False
     if not valid:
         raise YNXError(
             f"{name} は有限の正の秒数で指定してください。設定値を正の数値に修正してください"
         )
-    return value
+    return cast(int | float, value)
 
 
-def _load_config(path):
+def _load_config(path: str | Path) -> tuple[Any, ...]:
     try:
         import yaml
     except ImportError as exc:
@@ -111,13 +184,55 @@ def _load_config(path):
             raise YNXError(
                 "servo.io_conditions の値は0〜4294967295の整数で指定してください。この範囲の整数に修正してください"
             )
-    values = (timeout, interval, wait, conditions, config.get("robot_pos_variable"))
-    if "increment_move_set" in config:
-        values += (config["increment_move_set"],)
-    return values
+    sections = {}
+    for name in ("robot", "robot_pos_variable", "increment_move_set", "monitor", "job", "io", "variable"):
+        section = config.get(name, {})
+        if not isinstance(section, dict):
+            raise YNXError(f"{name} はYAMLマップで指定してください")
+        sections[name] = section
+    job_task_no = sections["job"].get("task_no", 0)
+    if type(job_task_no) is not int:
+        raise YNXError("job.task_no は整数で指定してください。YAMLを修正してください")
+    job_line_no = sections["job"].get("line_no", 0)
+    if type(job_line_no) is not int:
+        raise YNXError("job.line_no は整数で指定してください。YAMLを修正してください")
+    job_wait_time = sections["job"].get("wait_time", -1)
+    if type(job_wait_time) is not int or not -1 <= job_wait_time <= 32767:
+        raise YNXError(
+            "job.wait_time は-1または0〜32767の整数で指定してください。YAMLを修正してください"
+        )
+    robot: dict[str, Any] = {}
+    for name in ("robot", "robot_pos_variable", "increment_move_set"):
+        for key in ("group_no", "tool_no", "frame_aux_no", "use_redundant_axis", "aux", "pos_config"):
+            if key not in sections[name]:
+                continue
+            value = sections[name][key]
+            if key in ("frame_aux_no", "aux") and value is None:
+                continue
+            if key == "pos_config":
+                if not isinstance(value, dict):
+                    raise YNXError(f"{name}.pos_config はYAMLマップで指定してください")
+                target = robot.setdefault(key, {})
+                for item, item_value in value.items():
+                    if item in target and (type(target[item]) is not type(item_value) or target[item] != item_value):
+                        raise YNXError(f"robot.pos_config.{item} の設定が競合しています")
+                    target[item] = item_value
+            else:
+                same_numeric_aux = (
+                    key == "aux" and (
+                        type(robot.get(key)) is int or type(robot.get(key)) is float
+                    )
+                    and type(value) in (int, float) and robot[key] == value
+                )
+                if key in robot and not same_numeric_aux and (type(robot[key]) is not type(value) or robot[key] != value):
+                    raise YNXError(f"robot.{key} の設定が競合しています")
+                robot[key] = value
+    return (timeout, interval, wait, conditions, robot, sections["increment_move_set"],
+            sections["monitor"], job_task_no, sections["io"], sections["variable"],
+            job_line_no, job_wait_time)
 
 
-def _check(response, operation):
+def _check(response: Any, operation: str) -> Any:
     if response.status.code != 1:
         raise YNXError(
             f"{operation} が失敗しました: {response.status.name}",
@@ -127,7 +242,7 @@ def _check(response, operation):
     return response
 
 
-def _is_remote(response):
+def _is_remote(response: Any) -> bool:
     if type(response.remote) is not int:
         raise YNXError(
             "REMOTE状態の応答は整数ではありません",
@@ -138,16 +253,29 @@ def _is_remote(response):
 
 
 class YNXClient:
-    def __init__(self, config_path):
+    """YAML設定とコントローラー接続を共有する中レイヤクライアントです。
+
+    Args:
+        config_path (str | Path): RPC timeoutなどを含むYAML設定ファイルのパス。
+
+    """
+
+    def __init__(self, config_path: str | Path) -> None:
+        """設定を読み込み、コントローラーへ接続します。
+
+        Args:
+            config_path (str | Path): クライアント設定を記載したYAMLファイルのパス。
+
+        """
         self._initialize(_load_config(config_path))
 
     @classmethod
-    def _from_config(cls, config):
+    def _from_config(cls, config: tuple[Any, ...]) -> "YNXClient":
         client = cls.__new__(cls)
         client._initialize(config)
         return client
 
-    def _initialize(self, config):
+    def _initialize(self, config: tuple[Any, ...]) -> None:
         (
             self._timeout,
             self._interval,
@@ -156,6 +284,12 @@ class YNXClient:
             self._robot_pos_config,
         ) = config[:5]
         self._increment_move_config = config[5] if len(config) > 5 else None
+        self._monitor_config = config[6] if len(config) > 6 else {}
+        self._job_task_no = config[7] if len(config) > 7 else 0
+        self._io_config = config[8] if len(config) > 8 else {}
+        self._variable_config = config[9] if len(config) > 9 else {}
+        self._job_line_no = config[10] if len(config) > 10 else 0
+        self._job_wait_time = config[11] if len(config) > 11 else -1
         self._increment_move_task_no = None
         try:
             self._client = RCSClient()
@@ -177,22 +311,27 @@ class YNXClient:
         self._job_operations = _JobOperations(self)
         self._robot_pos_operations = _RobotPosOperations(self)
         self._increment_move_operations = _IncrementMoveOperations(self)
+        self._alarm_operations = _AlarmOperations(self)
+        self._io_operations = _IOOperations(self)
+        self._variable_operations = _VariableOperations(self)
 
-    def close(self):
+    def close(self) -> None:
+        """共有しているコントローラー接続を終了します。"""
         if not self._closed:
             self._closed = True
             self._client.close()
 
     def _rpc(
         self,
-        operation,
-        call,
+        operation: str,
+        call: Callable[..., Any],
         *,
-        timeout=None,
-        unknown_state=False,
-        args=(),
-        strict_status=False,
-    ):
+        timeout: float | None = None,
+        unknown_state: bool | str = False,
+        args: tuple[object, ...] = (),
+        strict_status: bool = False,
+        check_status: bool = True,
+    ) -> Any:
         try:
             response = call(
                 *args, timeout=self._timeout if timeout is None else timeout
@@ -211,25 +350,78 @@ class YNXClient:
                 status=response.status,
                 timestamp=response.timestamp,
             )
-        return _check(response, operation)
+        return _check(response, operation) if check_status else response
 
-    def servo_on(self) -> tuple[StatusCode, int | None]:
+    def servo_on(self) -> PowerOnServosResponse:
+        """安全条件を確認してサーボ電源をONにします。
+
+        Returns:
+            PowerOnServosResponse: サーボ電源投入結果です。
+
+                status (StatusCode): コントローラーが返した結果ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        """
         return self._servo_operations.servo_on()
 
-    def servo_off(self) -> tuple[StatusCode, int | None]:
+    def servo_off(self) -> PowerOffServosResponse:
+        """サーボ電源をOFFにします。
+
+        Returns:
+            PowerOffServosResponse: サーボ電源遮断結果です。
+
+                status (StatusCode): コントローラーが返した結果ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        """
         return self._servo_operations.servo_off()
 
     def start_job(
-        self, job_name: str, line_no: int = 0
-    ) -> tuple[StatusCode, int | None]:
+        self, job_name: str, line_no: int | None = None
+    ) -> JobStartResponse:
+        """指定したジョブを開始します。
+
+        Args:
+            job_name (str): 開始するジョブ名。
+
+            line_no (int | None): 開始行番号。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            JobStartResponse: ジョブ開始結果です。
+
+                status (StatusCode): コントローラーが返した開始ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        """
         return self._job_operations.start_job(job_name, line_no)
 
     def wait_job_end(
-        self, task_no: int, wait_time: int = -1, timeout: float | None = None
-    ) -> tuple[StatusCode, int | None]:
+        self, task_no: int | None = None, wait_time: int | None = None,
+        timeout: float | None = None
+    ) -> WaitForJobEndResponse:
+        """指定タスクのジョブ終了を待機します。
+
+        Args:
+            task_no (int | None): タスク番号。Noneの場合はYAML設定値を使用します。
+
+            wait_time (int | None): コントローラーの待機時間。Noneの場合はYAML設定値を使用します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            WaitForJobEndResponse: ジョブ終了待機結果です。
+
+                status (StatusCode): コントローラーが返した待機ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        """
         return self._job_operations.wait_job_end(task_no, wait_time, timeout)
 
-    def get_robot_pos_variable(
+    def read_p_value(
         self, no: int, timeout: float | None = None
     ) -> GetRobotPosVariableResponse:
         """指定番号のロボット位置変数を取得する。
@@ -259,13 +451,992 @@ class YNXClient:
             self.variables_service.get_robot_pos_variable,
             args=(no,),
             timeout=timeout,
+            check_status=False,
         )
 
-    def start_increment_move(self, group_no=None, task_no=None, timeout=None):
+    def read_alarm_error(self, timeout: float | None = None) -> GetAlarmErrorResponse:
+        """アラームとエラーの一覧を取得します。
+
+        Args:
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            GetAlarmErrorResponse: 取得結果です。
+
+                status (StatusCode): 取得結果のステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+                errors (list[ErrorItem]): エラー情報の一覧。内容は各ErrorItemに格納されます。
+
+                alarms (list[AlarmItem]): アラーム情報の一覧。内容は各AlarmItemに格納されます。
+
+        """
+        return self._alarm_operations.read(timeout)
+
+    def clear_alarm_error(self, timeout: float | None = None) -> ClearAlarmErrorResponse:
+        """アラームとエラーのクリアを要求します。
+
+        Args:
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            ClearAlarmErrorResponse: クリア結果です。
+
+                status (StatusCode): コントローラーが返したクリアステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        """
+        return self._alarm_operations.clear(timeout)
+
+    def read_io_value(self, addresses: int | list[int], timeout: float | None = None) -> GetIOStatusResponse:
+        """指定したIOアドレスの値を取得します。
+
+        Args:
+            addresses (int | list[int]): 取得するIOアドレスまたはアドレス一覧。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            GetIOStatusResponse: 取得結果です。
+
+                status (StatusCode): コントローラーが返した取得ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+                values (list[int]): 応答に含まれるIO値。アドレスとの対応順は保証されません。
+
+        """
+        return self._io_operations.read(addresses, timeout)
+
+    def read_io_value_stream(self, addresses: int | list[int], rate: float | None = None, timeout: float | None = None) -> IOStatusStream:
+        """指定したIOアドレスの値をストリーム取得します。
+
+        Args:
+            addresses (int | list[int]): 取得するIOアドレスまたはアドレス一覧。
+
+            rate (float | None): 取得レートHz。Noneの場合はYAML設定値、未設定時は20Hzを使用します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            IOStatusStream: IO取得応答のストリームです。各要素はGetIOStatusStreamResponseです。
+
+                status (StatusCode): 各取得応答のステータス。
+
+                timestamp (int | None): 各応答の時刻。応答にない場合はNone。
+
+                values (list[int]): 各応答に含まれるIO値。アドレスとの対応順は保証されません。
+
+        """
+        return self._io_operations.stream(addresses, rate, timeout)
+
+    def write_io_value(self, address_or_writes: int | list[tuple[int, int]], value: int | None = None, timeout: float | None = None) -> SetIOStatusResponse:
+        """1件または複数件のIO値を書き込みます。
+
+        Args:
+            address_or_writes (int | list[tuple[int, int]]): 単一アドレス、またはアドレスと値のタプル一覧。
+
+            value (int | None): 単一アドレス用の書き込み値。複数件指定時はNoneにします。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            SetIOStatusResponse: IO書き込み結果です。
+
+                status (StatusCode): コントローラーが返した書き込みステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+                set_num (int): 書き込みに成功した要求数。
+
+        """
+        return self._io_operations.write(address_or_writes, value, timeout)
+
+    def read_b_value(self, no: int, timeout: float | None = None) -> GetByteVariableResponse:
+        """指定番号のBYTE変数を取得します。
+
+        Args:
+            no (int): 取得する変数番号。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            GetByteVariableResponse: BYTE取得結果です。
+
+                status (StatusCode): コントローラーが返した取得ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+                value (int): 取得したBYTE値。
+
+        """
+        return self._variable_operations.read("byte", no, timeout)
+
+    def read_i_value(self, no: int, timeout: float | None = None) -> GetIntegerVariableResponse:
+        """指定番号のINTEGER変数を取得します。
+
+        Args:
+            no (int): 取得する変数番号。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            GetIntegerVariableResponse: INTEGER取得結果です。
+
+                status (StatusCode): コントローラーが返した取得ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+                value (int): 取得したINTEGER値。
+
+        """
+        return self._variable_operations.read("integer", no, timeout)
+
+    def read_d_value(self, no: int, timeout: float | None = None) -> GetDoubleVariableResponse:
+        """指定番号のDOUBLE変数を取得します。
+
+        Args:
+            no (int): 取得する変数番号。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            GetDoubleVariableResponse: DOUBLE取得結果です。
+
+                status (StatusCode): コントローラーが返した取得ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+                value (int): 取得したDOUBLE値。
+
+        """
+        return self._variable_operations.read("double", no, timeout)
+
+    def read_r_value(self, no: int, timeout: float | None = None) -> GetRealVariableResponse:
+        """指定番号のREAL変数を取得します。
+
+        Args:
+            no (int): 取得する変数番号。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            GetRealVariableResponse: REAL取得結果です。
+
+                status (StatusCode): コントローラーが返した取得ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+                value (float): 取得したREAL値。
+
+        """
+        return self._variable_operations.read("real", no, timeout)
+
+    def read_s_value(self, no: int, timeout: float | None = None) -> GetStringVariableResponse:
+        """指定番号のSTRING変数を取得します。
+
+        Args:
+            no (int): 取得する変数番号。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            GetStringVariableResponse: STRING取得結果です。
+
+                status (StatusCode): コントローラーが返した取得ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+                value (str): 取得したSTRING値。
+
+        """
+        return self._variable_operations.read("string", no, timeout)
+
+    def read_b_value_stream(self, no: int, rate: float | None = None, timeout: float | None = None) -> VariableStream[GetByteVariableStreamResponse]:
+        """指定番号のBYTE変数をストリーム取得します。
+
+        Args:
+            no (int): 取得する変数番号。
+
+            rate (float | None): 取得レートHz。Noneの場合はYAML設定値、未設定時は20Hzを使用します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            VariableStream[GetByteVariableStreamResponse]: BYTE取得応答のストリームです。
+
+                status (StatusCode): 各取得応答のステータス。
+
+                timestamp (int | None): 各応答の時刻。応答にない場合はNone。
+
+                value (int): 各応答で取得したBYTE値。
+
+        """
+        return self._variable_operations.stream("byte", no, rate, timeout)
+
+    def read_i_value_stream(self, no: int, rate: float | None = None, timeout: float | None = None) -> VariableStream[GetIntegerVariableStreamResponse]:
+        """指定番号のINTEGER変数をストリーム取得します。
+
+        Args:
+            no (int): 取得する変数番号。
+
+            rate (float | None): 取得レートHz。Noneの場合はYAML設定値、未設定時は20Hzを使用します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            VariableStream[GetIntegerVariableStreamResponse]: INTEGER取得応答のストリームです。
+
+                status (StatusCode): 各取得応答のステータス。
+
+                timestamp (int | None): 各応答の時刻。応答にない場合はNone。
+
+                value (int): 各応答で取得したINTEGER値。
+
+        """
+        return self._variable_operations.stream("integer", no, rate, timeout)
+
+    def read_d_value_stream(self, no: int, rate: float | None = None, timeout: float | None = None) -> VariableStream[GetDoubleVariableStreamResponse]:
+        """指定番号のDOUBLE変数をストリーム取得します。
+
+        Args:
+            no (int): 取得する変数番号。
+
+            rate (float | None): 取得レートHz。Noneの場合はYAML設定値、未設定時は20Hzを使用します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            VariableStream[GetDoubleVariableStreamResponse]: DOUBLE取得応答のストリームです。
+
+                status (StatusCode): 各取得応答のステータス。
+
+                timestamp (int | None): 各応答の時刻。応答にない場合はNone。
+
+                value (int): 各応答で取得したDOUBLE値。
+
+        """
+        return self._variable_operations.stream("double", no, rate, timeout)
+
+    def read_r_value_stream(self, no: int, rate: float | None = None, timeout: float | None = None) -> VariableStream[GetRealVariableStreamResponse]:
+        """指定番号のREAL変数をストリーム取得します。
+
+        Args:
+            no (int): 取得する変数番号。
+
+            rate (float | None): 取得レートHz。Noneの場合はYAML設定値、未設定時は20Hzを使用します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            VariableStream[GetRealVariableStreamResponse]: REAL取得応答のストリームです。
+
+                status (StatusCode): 各取得応答のステータス。
+
+                timestamp (int | None): 各応答の時刻。応答にない場合はNone。
+
+                value (float): 各応答で取得したREAL値。
+
+        """
+        return self._variable_operations.stream("real", no, rate, timeout)
+
+    def read_s_value_stream(self, no: int, rate: float | None = None, timeout: float | None = None) -> VariableStream[GetStringVariableStreamResponse]:
+        """指定番号のSTRING変数をストリーム取得します。
+
+        Args:
+            no (int): 取得する変数番号。
+
+            rate (float | None): 取得レートHz。Noneの場合はYAML設定値、未設定時は20Hzを使用します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            VariableStream[GetStringVariableStreamResponse]: STRING取得応答のストリームです。
+
+                status (StatusCode): 各取得応答のステータス。
+
+                timestamp (int | None): 各応答の時刻。応答にない場合はNone。
+
+                value (str): 各応答で取得したSTRING値。
+
+        """
+        return self._variable_operations.stream("string", no, rate, timeout)
+
+    def read_p_value_stream(self, no: int, rate: float | None = None, timeout: float | None = None) -> VariableStream[GetRobotPosVariableStreamResponse]:
+        """指定番号のロボット位置変数をストリーム取得します。
+
+        Args:
+            no (int): 取得する位置変数番号。
+
+            rate (float | None): 取得レートHz。Noneの場合はYAML設定値、未設定時は20Hzを使用します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            VariableStream[GetRobotPosVariableStreamResponse]: 位置変数取得応答のストリームです。
+
+                status (StatusCode): 各取得応答のステータス。
+
+                timestamp (int | None): 各応答の時刻。応答にない場合はNone。
+
+                position (list[int] | list[float] | None): 各応答のパルスまたは直交位置。未選択時はNone。
+
+                info (RobotCartesianInfo | RobotPulseInfo | RobotUnselectedInfo): 各応答の座標種別・位置情報。
+
+        """
+        return self._variable_operations.stream("robot_pos", no, rate, timeout)
+
+    def write_b_value(self, no: int, value: int, timeout: float | None = None) -> SetByteVariableResponse:
+        """BYTE変数へ値を書き込みます。
+
+        Args:
+            no (int): 書き込み先の変数番号。
+
+            value (int): 書き込むBYTE値。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            SetByteVariableResponse: BYTE書き込み結果です。
+
+                status (StatusCode): コントローラーが返した書き込みステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        """
+        return self._variable_operations.write("byte", no, value, timeout)
+
+    def write_i_value(self, no: int, value: int, timeout: float | None = None) -> SetIntegerVariableResponse:
+        """INTEGER変数へ値を書き込みます。
+
+        Args:
+            no (int): 書き込み先の変数番号。
+
+            value (int): 書き込むINTEGER値。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            SetIntegerVariableResponse: INTEGER書き込み結果です。
+
+                status (StatusCode): コントローラーが返した書き込みステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        """
+        return self._variable_operations.write("integer", no, value, timeout)
+
+    def write_d_value(self, no: int, value: int, timeout: float | None = None) -> SetDoubleVariableResponse:
+        """DOUBLE変数へ値を書き込みます。
+
+        Args:
+            no (int): 書き込み先の変数番号。
+
+            value (int): 書き込むDOUBLE値。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            SetDoubleVariableResponse: DOUBLE書き込み結果です。
+
+                status (StatusCode): コントローラーが返した書き込みステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        """
+        return self._variable_operations.write("double", no, value, timeout)
+
+    def write_r_value(self, no: int, value: float, timeout: float | None = None) -> SetRealVariableResponse:
+        """REAL変数へ値を書き込みます。
+
+        Args:
+            no (int): 書き込み先の変数番号。
+
+            value (float): 書き込むREAL値。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            SetRealVariableResponse: REAL書き込み結果です。
+
+                status (StatusCode): コントローラーが返した書き込みステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        """
+        return self._variable_operations.write("real", no, value, timeout)
+
+    def write_s_value(self, no: int, value: str, timeout: float | None = None) -> SetStringVariableResponse:
+        """STRING変数へ値を書き込みます。
+
+        Args:
+            no (int): 書き込み先の変数番号。
+
+            value (str): 書き込むSTRING値。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            SetStringVariableResponse: STRING書き込み結果です。
+
+                status (StatusCode): コントローラーが返した書き込みステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        """
+        return self._variable_operations.write("string", no, value, timeout)
+
+    def start_increment_move(
+        self,
+        group_no: int | None = None,
+        task_no: int | None = None,
+        timeout: float | None = None,
+    ) -> StartIncrementMoveResponse:
+        """指定グループの増分移動を開始し、タスク番号を保持します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            task_no (int | None): 使用するタスク番号。Noneの場合はコントローラーに割り当てを要求します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            StartIncrementMoveResponse: 増分移動開始結果です。
+
+                status (StatusCode): コントローラーが返した開始ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+                task_no (int): 後続の増分移動操作に使用するタスク番号。
+
+        """
         return self._increment_move_operations.start(group_no, task_no, timeout)
 
-    def stop_increment_move(self, timeout=None):
+    def stop_increment_move(
+        self, timeout: float | None = None
+    ) -> StopIncrementMoveResponse:
+        """保持中のタスク番号を使って増分移動を停止します。
+
+        Args:
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAML設定値を使用します。
+
+        Returns:
+            StopIncrementMoveResponse: 増分移動停止結果です。
+
+                status (StatusCode): コントローラーが返した停止ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
+
+        """
         return self._increment_move_operations.stop(timeout)
+
+    def _monitor_group(self, group_no: int | None) -> int:
+        value = (self._robot_pos_config or {}).get("group_no") if group_no is None else group_no
+        if value is None:
+            raise YNXError("robot.group_no が未設定です")
+        try:
+            _int32(value, "group_no")
+        except YNXValidationError as exc:
+            if group_no is not None:
+                raise
+            raise YNXError("robot.group_no が不正です。YAMLを修正してください") from exc
+        return value
+
+    def _monitor_rate(self, rate: float | None) -> float:
+        if rate is not None:
+            validate_rate(rate)
+            return rate
+        rate = self._monitor_config.get("stream_rate_hz", 20)
+        try:
+            validate_rate(rate)
+        except YNXValidationError as exc:
+            raise YNXError("monitor.stream_rate_hz が不正です。YAMLを修正してください") from exc
+        return rate
+
+    def _monitor_unit(self, unit_type: TorqueUnit | int | None) -> TorqueUnit | int:
+        if unit_type is None:
+            name = self._monitor_config.get("unit_type")
+            if not isinstance(name, str) or name not in TorqueUnit.__members__:
+                raise YNXError("monitor.unit_type を有効なenum名で設定してください")
+            return TorqueUnit[name]
+        _validate_unit_type(unit_type)
+        return unit_type
+
+    def _monitor_read(
+        self, name: str, args: tuple[object, ...], timeout: float | None
+    ) -> Any:
+        return self._rpc(name, getattr(self.monitor_service, "get_" + name),
+                         timeout=timeout, args=args, check_status=False)
+
+    def _monitor_stream(
+        self,
+        name: str,
+        args: tuple[object, ...],
+        rate: float | None,
+        timeout: float | None,
+    ) -> Any:
+        return getattr(self.monitor_service, "get_" + name + "_stream")(
+            *args, self._monitor_rate(rate), timeout=timeout
+        )
+
+    def read_pulse(
+        self, *, group_no: int | None = None, timeout: float | None = None
+    ) -> GetPulseResponse:
+        """指定グループの指令パルス位置を単発取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAMLのrpc_timeout_secondsを使用します。
+
+        Returns:
+            GetPulseResponse: 取得結果を含む応答です。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                position (list[int]): グループの指令パルス位置。
+        """
+        return self._monitor_read("pulse", (self._monitor_group(group_no),), timeout)
+
+    def read_pulse_stream(
+        self,
+        *,
+        group_no: int | None = None,
+        rate: float | None = None,
+        timeout: float | None = None,
+    ) -> RealtimeMonitorStream[GetPulseStreamResponse]:
+        """指令パルス位置をストリーム取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            rate (float | None): ストリームレート（整数も指定可能）。Noneの場合はmonitor.stream_rate_hzを使い、未設定時は20 Hzです。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            RealtimeMonitorStream[GetPulseStreamResponse]: 指令パルス位置を返すキャンセル可能なストリームです。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                position (list[int]): グループの指令パルス位置。
+        """
+        return self._monitor_stream("pulse", (self._monitor_group(group_no),), rate, timeout)
+
+    def read_axes_pos(
+        self, *, group_no: int | None = None, timeout: float | None = None
+    ) -> GetAxesPosResponse:
+        """指定グループの指令軸位置を単発取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAMLのrpc_timeout_secondsを使用します。
+
+        Returns:
+            GetAxesPosResponse: 取得結果を含む応答です。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                position (list[float]): グループの指令軸位置。
+        """
+        return self._monitor_read("axes_pos", (self._monitor_group(group_no),), timeout)
+
+    def read_axes_pos_stream(
+        self,
+        *,
+        group_no: int | None = None,
+        rate: float | None = None,
+        timeout: float | None = None,
+    ) -> RealtimeMonitorStream[GetAxesPosStreamResponse]:
+        """指令軸位置をストリーム取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            rate (float | None): ストリームレート（整数も指定可能）。Noneの場合はmonitor.stream_rate_hzを使い、未設定時は20 Hzです。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            RealtimeMonitorStream[GetAxesPosStreamResponse]: 指令軸位置を返すキャンセル可能なストリームです。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                position (list[float]): グループの指令軸位置。
+        """
+        return self._monitor_stream("axes_pos", (self._monitor_group(group_no),), rate, timeout)
+
+    def read_feedback_pulse(
+        self, *, group_no: int | None = None, timeout: float | None = None
+    ) -> GetFeedbackPulseResponse:
+        """指定グループのフィードバックパルス位置を単発取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAMLのrpc_timeout_secondsを使用します。
+
+        Returns:
+            GetFeedbackPulseResponse: 取得結果を含む応答です。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                position (list[int]): グループのフィードバックパルス位置。
+        """
+        return self._monitor_read("feedback_pulse", (self._monitor_group(group_no),), timeout)
+
+    def read_feedback_pulse_stream(
+        self,
+        *,
+        group_no: int | None = None,
+        rate: float | None = None,
+        timeout: float | None = None,
+    ) -> RealtimeMonitorStream[GetFeedbackPulseStreamResponse]:
+        """フィードバックパルス位置をストリーム取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            rate (float | None): ストリームレート（整数も指定可能）。Noneの場合はmonitor.stream_rate_hzを使い、未設定時は20 Hzです。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            RealtimeMonitorStream[GetFeedbackPulseStreamResponse]: フィードバックパルス位置を返すキャンセル可能なストリームです。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                position (list[int]): グループのフィードバックパルス位置。
+
+                info (MonitorFeedbackPulseStreamInfo): 応答が示すツール番号を含む付加情報。
+        """
+        return self._monitor_stream("feedback_pulse", (self._monitor_group(group_no),), rate, timeout)
+
+    def read_feedback_axes_pos(
+        self, *, group_no: int | None = None, timeout: float | None = None
+    ) -> GetFeedbackAxesPosResponse:
+        """指定グループのフィードバック軸位置を単発取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAMLのrpc_timeout_secondsを使用します。
+
+        Returns:
+            GetFeedbackAxesPosResponse: 取得結果を含む応答です。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                position (list[float]): グループのフィードバック軸位置。
+        """
+        return self._monitor_read("feedback_axes_pos", (self._monitor_group(group_no),), timeout)
+
+    def read_feedback_axes_pos_stream(
+        self,
+        *,
+        group_no: int | None = None,
+        rate: float | None = None,
+        timeout: float | None = None,
+    ) -> RealtimeMonitorStream[GetFeedbackAxesPosStreamResponse]:
+        """フィードバック軸位置をストリーム取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            rate (float | None): ストリームレート（整数も指定可能）。Noneの場合はmonitor.stream_rate_hzを使い、未設定時は20 Hzです。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            RealtimeMonitorStream[GetFeedbackAxesPosStreamResponse]: フィードバック軸位置を返すキャンセル可能なストリームです。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                position (list[float]): グループのフィードバック軸位置。
+        """
+        return self._monitor_stream("feedback_axes_pos", (self._monitor_group(group_no),), rate, timeout)
+
+    def read_feedback_torque(
+        self,
+        *,
+        group_no: int | None = None,
+        unit_type: TorqueUnit | int | None = None,
+        timeout: float | None = None,
+    ) -> GetFeedbackTorqueResponse:
+        """指定グループのフィードバックトルクを単発取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            unit_type (TorqueUnit | int | None): トルク単位。Noneの場合はmonitor.unit_type設定のenum名を使用します。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAMLのrpc_timeout_secondsを使用します。
+
+        Returns:
+            GetFeedbackTorqueResponse: 取得結果を含む応答です。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                trq (list[float]): 指定単位で表したグループのトルク値配列。
+        """
+        args = (self._monitor_group(group_no), self._monitor_unit(unit_type))
+        return self._monitor_read("feedback_torque", args, timeout)
+
+    def read_feedback_torque_stream(
+        self,
+        *,
+        group_no: int | None = None,
+        unit_type: TorqueUnit | int | None = None,
+        rate: float | None = None,
+        timeout: float | None = None,
+    ) -> RealtimeMonitorStream[GetFeedbackTorqueStreamResponse]:
+        """フィードバックトルクをストリーム取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            unit_type (TorqueUnit | int | None): トルク単位。Noneの場合はmonitor.unit_type設定のenum名を使用します。
+
+            rate (float | None): ストリームレート（整数も指定可能）。Noneの場合はmonitor.stream_rate_hzを使い、未設定時は20 Hzです。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            RealtimeMonitorStream[GetFeedbackTorqueStreamResponse]: フィードバックトルクを返すキャンセル可能なストリームです。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                trq (list[float]): 指定単位で表したグループのトルク値配列。
+        """
+        args = (self._monitor_group(group_no), self._monitor_unit(unit_type))
+        return self._monitor_stream("feedback_torque", args, rate, timeout)
+
+    def _feedback_settings(
+        self,
+        group_no: int | None,
+        tool_no: int | None,
+        pos_type: PositionType | int | None,
+        frame_aux_no: int | None,
+    ) -> tuple[int, int, PositionType | int, int | None]:
+        robot = self._robot_pos_config or {}
+        values = []
+        for name, override in (("group_no", group_no), ("tool_no", tool_no), ("frame_aux_no", frame_aux_no)):
+            value = robot.get(name) if override is None else override
+            if value is None:
+                if name != "frame_aux_no":
+                    raise YNXError(f"robot.{name} が未設定です")
+            else:
+                try:
+                    _int32(value, name)
+                except YNXValidationError as exc:
+                    if override is not None:
+                        raise
+                    raise YNXError(f"robot.{name} が不正です。YAMLを修正してください") from exc
+            values.append(value)
+        if pos_type is None:
+            pos_type_name = self._monitor_config.get("pos_type")
+            if (
+                not isinstance(pos_type_name, str)
+                or pos_type_name not in PositionType.__members__
+            ):
+                raise YNXError("monitor.pos_type を有効なenum名で設定してください")
+            pos_type = PositionType[pos_type_name]
+        else:
+            _validate_pos_type(pos_type)
+        if pos_type in (PositionType.USER, PositionType.TOOL) and values[2] is None:
+            raise YNXError("robot.frame_aux_no が未設定です")
+        return (
+            cast(int, values[0]),
+            cast(int, values[1]),
+            cast(PositionType | int, pos_type),
+            cast(int | None, values[2]),
+        )
+
+    def read_cartesian_pos(
+        self,
+        *,
+        group_no: int | None = None,
+        tool_no: int | None = None,
+        pos_type: PositionType | int | None = None,
+        frame_aux_no: int | None = None,
+        timeout: float | None = None,
+    ) -> GetCartesianPosResponse:
+        """指定座標系の指令直交位置を単発取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            tool_no (int | None): ツール番号。Noneの場合はrobot.tool_no設定を使用します。
+
+            pos_type (PositionType | int | None): 座標種別。Noneの場合はmonitor.pos_type設定のenum名を使用します。
+
+            frame_aux_no (int | None): 補助座標フレーム番号。Noneの場合はrobot.frame_aux_no設定を使用し、USERまたはTOOLでは必須です。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAMLのrpc_timeout_secondsを使用します。
+
+        Returns:
+            GetCartesianPosResponse: 指令直交位置の取得結果です。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                position (list[float]): [x, y, z, rx, ry, rz]形式の直交位置。
+
+                info (MonitorCartesianInfo): 付加軸値、姿勢設定、応答ツール番号。
+        """
+        group, tool, kind, frame = self._feedback_settings(group_no, tool_no, pos_type, frame_aux_no)
+        call = partial(self.monitor_service.get_cartesian_pos, frame_aux_no=frame)
+        return self._rpc("直交位置取得", call, timeout=timeout, args=(group, tool, kind), check_status=False)
+
+    def read_cartesian_pos_stream(
+        self,
+        *,
+        group_no: int | None = None,
+        tool_no: int | None = None,
+        pos_type: PositionType | int | None = None,
+        rate: float | None = None,
+        frame_aux_no: int | None = None,
+        timeout: float | None = None,
+    ) -> RealtimeMonitorStream[GetCartesianPosStreamResponse]:
+        """指令直交位置をストリーム取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            tool_no (int | None): ツール番号。Noneの場合はrobot.tool_no設定を使用します。
+
+            pos_type (PositionType | int | None): 座標種別。Noneの場合はmonitor.pos_type設定のenum名を使用します。
+
+            rate (float | None): ストリームレート（整数も指定可能）。Noneの場合はmonitor.stream_rate_hzを使い、未設定時は20 Hzです。
+
+            frame_aux_no (int | None): 補助座標フレーム番号。Noneの場合はrobot.frame_aux_no設定を使用し、USERまたはTOOLでは必須です。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            RealtimeMonitorStream[GetCartesianPosStreamResponse]: 指令直交位置を返すキャンセル可能なストリームです。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                position (list[float]): [x, y, z, rx, ry, rz]形式の直交位置。
+
+                info (MonitorCartesianInfo): 付加軸値、姿勢設定、応答ツール番号。
+        """
+        group, tool, kind, frame = self._feedback_settings(group_no, tool_no, pos_type, frame_aux_no)
+        return self.monitor_service.get_cartesian_pos_stream(
+            group, tool, kind, self._monitor_rate(rate), frame_aux_no=frame, timeout=timeout
+        )
+
+    def read_feedback_cartesian_pos(
+        self,
+        *,
+        group_no: int | None = None,
+        tool_no: int | None = None,
+        pos_type: PositionType | int | None = None,
+        frame_aux_no: int | None = None,
+        timeout: float | None = None,
+    ) -> GetFeedbackCartesianPosResponse:
+        """指定座標系のフィードバック直交位置を単発取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            tool_no (int | None): ツール番号。Noneの場合はrobot.tool_no設定を使用します。
+
+            pos_type (PositionType | int | None): 座標種別。Noneの場合はmonitor.pos_type設定のenum名を使用します。
+
+            frame_aux_no (int | None): 補助座標フレーム番号。Noneの場合はrobot.frame_aux_no設定を使用し、USERまたはTOOLでは必須です。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合はYAMLのrpc_timeout_secondsを使用します。
+
+        Returns:
+            GetFeedbackCartesianPosResponse: フィードバック直交位置の取得結果です。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                position (list[float]): [x, y, z, rx, ry, rz]形式の直交位置。
+
+                info (MonitorCartesianInfo): 付加軸値、姿勢設定、応答ツール番号。
+        """
+        group, tool, kind, frame = self._feedback_settings(group_no, tool_no, pos_type, frame_aux_no)
+        call = partial(self.monitor_service.get_feedback_cartesian_pos, frame_aux_no=frame)
+        return self._rpc("フィードバック直交位置取得", call, timeout=timeout, args=(group, tool, kind), check_status=False)
+
+    def read_feedback_cartesian_pos_stream(
+        self,
+        *,
+        group_no: int | None = None,
+        tool_no: int | None = None,
+        pos_type: PositionType | int | None = None,
+        rate: float | None = None,
+        frame_aux_no: int | None = None,
+        timeout: float | None = None,
+    ) -> RealtimeMonitorStream[GetFeedbackCartesianPosStreamResponse]:
+        """フィードバック直交位置をストリーム取得します。
+
+        Args:
+            group_no (int | None): 制御グループ番号。Noneの場合はrobot.group_no設定を使用します。
+
+            tool_no (int | None): ツール番号。Noneの場合はrobot.tool_no設定を使用します。
+
+            pos_type (PositionType | int | None): 座標種別。Noneの場合はmonitor.pos_type設定のenum名を使用します。
+
+            rate (float | None): ストリームレート（整数も指定可能）。Noneの場合はmonitor.stream_rate_hzを使い、未設定時は20 Hzです。
+
+            frame_aux_no (int | None): 補助座標フレーム番号。Noneの場合はrobot.frame_aux_no設定を使用し、USERまたはTOOLでは必須です。
+
+            timeout (float | None): RPCタイムアウト秒数。Noneの場合は無期限です。
+
+        Returns:
+            RealtimeMonitorStream[GetFeedbackCartesianPosStreamResponse]: フィードバック直交位置を返すキャンセル可能なストリームです。
+
+                status (StatusCode): 取得結果の番号とメーカー定義名。
+
+                timestamp (int | None): 応答時刻（ミリ秒）。未設定の場合はNone。
+
+                position (list[float]): [x, y, z, rx, ry, rz]形式の直交位置。
+
+                info (MonitorCartesianInfo): 付加軸値、姿勢設定、応答ツール番号。
+        """
+        group, tool, kind, frame = self._feedback_settings(group_no, tool_no, pos_type, frame_aux_no)
+        if rate is None:
+            rate = self._monitor_config.get("stream_rate_hz", 20)
+            try:
+                validate_rate(rate)
+            except YNXValidationError as exc:
+                raise YNXError("monitor.stream_rate_hz が不正です。YAMLを修正してください") from exc
+        return self.monitor_service.get_feedback_cartesian_pos_stream(
+            group, tool, kind, rate, frame_aux_no=frame, timeout=timeout
+        )
 
     def set_increment_move_pulse(
         self,
@@ -277,7 +1448,7 @@ class YNXClient:
         operation_timeout: int | None = None,
         frame_aux_no: int | None = None,
         timeout: float | None = None,
-    ) -> tuple[StatusCode, int | None]:
+    ) -> SetIncrementMoveResponse:
         """PULSE形式の増分移動量を設定します。開始・停止は行いません。
 
         Args:
@@ -296,7 +1467,11 @@ class YNXClient:
             timeout (float | None): RPCタイムアウト秒数。Noneなら設定済みの値を使用。
 
         Returns:
-            tuple[StatusCode, int | None]: 成功ステータスと応答時刻。時刻がない場合はNone。
+            SetIncrementMoveResponse: 設定結果を含む応答です。
+
+                status (StatusCode): コントローラーが返した結果ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
         """
         return self._increment_move_operations.set(
             task_no,
@@ -322,7 +1497,7 @@ class YNXClient:
         operation_timeout: int | None = None,
         frame_aux_no: int | None = None,
         timeout: float | None = None,
-    ) -> tuple[StatusCode, int | None]:
+    ) -> SetIncrementMoveResponse:
         """ANGLE形式の増分移動量を設定します。開始・停止は行いません。
 
         Args:
@@ -341,7 +1516,11 @@ class YNXClient:
             timeout (float | None): RPCタイムアウト秒数。Noneなら設定済みの値を使用。
 
         Returns:
-            tuple[StatusCode, int | None]: 成功ステータスと応答時刻。時刻がない場合はNone。
+            SetIncrementMoveResponse: 設定結果を含む応答です。
+
+                status (StatusCode): コントローラーが返した結果ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
         """
         return self._increment_move_operations.set(
             task_no,
@@ -370,7 +1549,7 @@ class YNXClient:
         pos_config: dict[str, str | bool] | None = None,
         frame_aux_no: int | None = None,
         timeout: float | None = None,
-    ) -> tuple[StatusCode, int | None]:
+    ) -> SetIncrementMoveResponse:
         """BASE座標系の増分移動量を設定します。開始・停止は行いません。
 
         Args:
@@ -395,7 +1574,11 @@ class YNXClient:
             timeout (float | None): RPCタイムアウト秒数。Noneなら設定済みの値を使用。
 
         Returns:
-            tuple[StatusCode, int | None]: 成功ステータスと応答時刻。時刻がない場合はNone。
+            SetIncrementMoveResponse: 設定結果を含む応答です。
+
+                status (StatusCode): コントローラーが返した結果ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
         """
         return self._increment_move_operations.set(
             task_no,
@@ -424,7 +1607,7 @@ class YNXClient:
         pos_config: dict[str, str | bool] | None = None,
         frame_aux_no: int | None = None,
         timeout: float | None = None,
-    ) -> tuple[StatusCode, int | None]:
+    ) -> SetIncrementMoveResponse:
         """ROBOT座標系の増分移動量を設定します。開始・停止は行いません。
 
         Args:
@@ -449,7 +1632,11 @@ class YNXClient:
             timeout (float | None): RPCタイムアウト秒数。Noneなら設定済みの値を使用。
 
         Returns:
-            tuple[StatusCode, int | None]: 成功ステータスと応答時刻。時刻がない場合はNone。
+            SetIncrementMoveResponse: 設定結果を含む応答です。
+
+                status (StatusCode): コントローラーが返した結果ステータス。
+
+                timestamp (int | None): 応答時刻。応答にない場合はNone。
         """
         return self._increment_move_operations.set(
             task_no,
@@ -465,7 +1652,7 @@ class YNXClient:
             timeout,
         )
 
-    def set_robot_pos_pulse(
+    def write_p_value_pulse(
         self,
         no: int,
         position: list[int],
@@ -473,7 +1660,7 @@ class YNXClient:
         tool_no: int | None = None,
         frame_aux_no: int | None = None,
         timeout: float | None = None,
-    ) -> tuple[StatusCode, int | None]:
+    ) -> SetRobotPosVariableResponse:
         """PULSE形式のロボット位置変数を書き込みます。
 
         Args:
@@ -488,27 +1675,28 @@ class YNXClient:
             timeout (float | None): RPCタイムアウト秒数。Noneの場合は設定済みのRPCタイムアウトを使用します。
 
         Returns:
-            tuple[StatusCode, int | None]: 書き込み結果のタプル。
+            SetRobotPosVariableResponse: 書き込み結果を含む応答です。
 
-            要素0 (StatusCode): コントローラーが返した結果ステータス。
+                status (StatusCode): コントローラーが返した結果ステータス。
 
-            要素1 (int | None): 応答timestamp。応答にtimestampがない場合はNoneです。
+                timestamp (int | None): 応答timestamp。応答にtimestampがない場合はNoneです。
         """
         return self._robot_pos_operations.set(
             no, PositionType.PULSE, position, tool_no, frame_aux_no, None, None, timeout
         )
 
-    def set_robot_pos_base(
+    def write_p_value_base(
         self,
         no: int,
         position: list[float],
         *,
         tool_no: int | None = None,
         frame_aux_no: int | None = None,
+        use_redundant_axis: bool | None = None,
         aux: float | None = None,
         pos_config: dict[str, str | bool] | None = None,
         timeout: float | None = None,
-    ) -> tuple[StatusCode, int | None]:
+    ) -> SetRobotPosVariableResponse:
         """BASE座標系の直交位置変数を書き込みます。
 
         Args:
@@ -520,6 +1708,8 @@ class YNXClient:
 
             frame_aux_no (int | None): フレーム補助番号。省略時またはNoneの場合はYAML設定を使用します。
 
+            use_redundant_axis (bool | None): 冗長軸の使用有無。Noneの場合はYAML設定を使用します。
+
             aux (float | None): 冗長軸の値。省略時またはNoneの場合はYAML設定を使用します。
 
             pos_config (dict[str, str | bool] | None): 姿勢設定の部分上書き。指定した項目だけを上書きします。
@@ -527,11 +1717,11 @@ class YNXClient:
             timeout (float | None): RPCタイムアウト秒数。Noneの場合は設定済みのRPCタイムアウトを使用します。
 
         Returns:
-            tuple[StatusCode, int | None]: 書き込み結果のタプル。
+            SetRobotPosVariableResponse: 書き込み結果を含む応答です。
 
-            要素0 (StatusCode): コントローラーが返した結果ステータス。
+                status (StatusCode): コントローラーが返した結果ステータス。
 
-            要素1 (int | None): 応答timestamp。応答にtimestampがない場合はNoneです。
+                timestamp (int | None): 応答timestamp。応答にtimestampがない場合はNoneです。
         """
         return self._robot_pos_operations.set(
             no,
@@ -542,19 +1732,21 @@ class YNXClient:
             aux,
             pos_config,
             timeout,
+            use_redundant_axis,
         )
 
-    def set_robot_pos_robot(
+    def write_p_value_robot(
         self,
         no: int,
         position: list[float],
         *,
         tool_no: int | None = None,
         frame_aux_no: int | None = None,
+        use_redundant_axis: bool | None = None,
         aux: float | None = None,
         pos_config: dict[str, str | bool] | None = None,
         timeout: float | None = None,
-    ) -> tuple[StatusCode, int | None]:
+    ) -> SetRobotPosVariableResponse:
         """ROBOT座標系の直交位置変数を書き込みます。
 
         Args:
@@ -566,6 +1758,8 @@ class YNXClient:
 
             frame_aux_no (int | None): フレーム補助番号。省略時またはNoneの場合はYAML設定を使用します。
 
+            use_redundant_axis (bool | None): 冗長軸の使用有無。Noneの場合はYAML設定を使用します。
+
             aux (float | None): 冗長軸の値。省略時またはNoneの場合はYAML設定を使用します。
 
             pos_config (dict[str, str | bool] | None): 姿勢設定の部分上書き。指定した項目だけを上書きします。
@@ -573,11 +1767,11 @@ class YNXClient:
             timeout (float | None): RPCタイムアウト秒数。Noneの場合は設定済みのRPCタイムアウトを使用します。
 
         Returns:
-            tuple[StatusCode, int | None]: 書き込み結果のタプル。
+            SetRobotPosVariableResponse: 書き込み結果を含む応答です。
 
-            要素0 (StatusCode): コントローラーが返した結果ステータス。
+                status (StatusCode): コントローラーが返した結果ステータス。
 
-            要素1 (int | None): 応答timestamp。応答にtimestampがない場合はNoneです。
+                timestamp (int | None): 応答timestamp。応答にtimestampがない場合はNoneです。
         """
         return self._robot_pos_operations.set(
             no,
@@ -588,19 +1782,21 @@ class YNXClient:
             aux,
             pos_config,
             timeout,
+            use_redundant_axis,
         )
 
-    def set_robot_pos_user(
+    def write_p_value_user(
         self,
         no: int,
         position: list[float],
         *,
         tool_no: int | None = None,
         frame_aux_no: int | None = None,
+        use_redundant_axis: bool | None = None,
         aux: float | None = None,
         pos_config: dict[str, str | bool] | None = None,
         timeout: float | None = None,
-    ) -> tuple[StatusCode, int | None]:
+    ) -> SetRobotPosVariableResponse:
         """USER座標系の直交位置変数を書き込みます。
 
         Args:
@@ -612,6 +1808,8 @@ class YNXClient:
 
             frame_aux_no (int | None): フレーム補助番号。省略時またはNoneの場合はYAML設定を使用します。USERでは必須です。
 
+            use_redundant_axis (bool | None): 冗長軸の使用有無。Noneの場合はYAML設定を使用します。
+
             aux (float | None): 冗長軸の値。省略時またはNoneの場合はYAML設定を使用します。
 
             pos_config (dict[str, str | bool] | None): 姿勢設定の部分上書き。指定した項目だけを上書きします。
@@ -619,11 +1817,11 @@ class YNXClient:
             timeout (float | None): RPCタイムアウト秒数。Noneの場合は設定済みのRPCタイムアウトを使用します。
 
         Returns:
-            tuple[StatusCode, int | None]: 書き込み結果のタプル。
+            SetRobotPosVariableResponse: 書き込み結果を含む応答です。
 
-            要素0 (StatusCode): コントローラーが返した結果ステータス。
+                status (StatusCode): コントローラーが返した結果ステータス。
 
-            要素1 (int | None): 応答timestamp。応答にtimestampがない場合はNoneです。
+                timestamp (int | None): 応答timestamp。応答にtimestampがない場合はNoneです。
         """
         return self._robot_pos_operations.set(
             no,
@@ -634,19 +1832,21 @@ class YNXClient:
             aux,
             pos_config,
             timeout,
+            use_redundant_axis,
         )
 
-    def set_robot_pos_tool(
+    def write_p_value_tool(
         self,
         no: int,
         position: list[float],
         *,
         tool_no: int | None = None,
         frame_aux_no: int | None = None,
+        use_redundant_axis: bool | None = None,
         aux: float | None = None,
         pos_config: dict[str, str | bool] | None = None,
         timeout: float | None = None,
-    ) -> tuple[StatusCode, int | None]:
+    ) -> SetRobotPosVariableResponse:
         """TOOL座標系の直交位置変数を書き込みます。
 
         Args:
@@ -658,6 +1858,8 @@ class YNXClient:
 
             frame_aux_no (int | None): フレーム補助番号。省略時またはNoneの場合はYAML設定を使用します。
 
+            use_redundant_axis (bool | None): 冗長軸の使用有無。Noneの場合はYAML設定を使用します。
+
             aux (float | None): 冗長軸の値。省略時またはNoneの場合はYAML設定を使用します。
 
             pos_config (dict[str, str | bool] | None): 姿勢設定の部分上書き。指定した項目だけを上書きします。
@@ -665,11 +1867,11 @@ class YNXClient:
             timeout (float | None): RPCタイムアウト秒数。Noneの場合は設定済みのRPCタイムアウトを使用します。
 
         Returns:
-            tuple[StatusCode, int | None]: 書き込み結果のタプル。
+            SetRobotPosVariableResponse: 書き込み結果を含む応答です。
 
-            要素0 (StatusCode): コントローラーが返した結果ステータス。
+                status (StatusCode): コントローラーが返した結果ステータス。
 
-            要素1 (int | None): 応答timestamp。応答にtimestampがない場合はNoneです。
+                timestamp (int | None): 応答timestamp。応答にtimestampがない場合はNoneです。
         """
         return self._robot_pos_operations.set(
             no,
@@ -680,469 +1882,16 @@ class YNXClient:
             aux,
             pos_config,
             timeout,
+            use_redundant_axis,
         )
 
 
-_POS_CONFIG_ENUMS = {
-    "side": PosConfigSide,
-    "elbow": PosConfigElbow,
-    "flip": PosConfigFlip,
-    "r180": PosConfigAngle180,
-    "t180": PosConfigAngle180,
-    "s180": PosConfigAngle180,
-}
-_POS_CONFIG_KEYS = set(_POS_CONFIG_ENUMS) | {"ex1", "ex2"}
-
-
-class _PosConfigValues(TypedDict):
-    side: PosConfigSide
-    elbow: PosConfigElbow
-    flip: PosConfigFlip
-    r180: PosConfigAngle180
-    t180: PosConfigAngle180
-    s180: PosConfigAngle180
-    ex1: bool
-    ex2: bool
-
-
-class _RobotPosOperations:
-    """ロボット位置変数の設定解決・検証と書き込みを担当します。
-
-    Attributes:
-        _owner (YNXClient): 設定値とサービスAPIを提供する所有クライアント。
-    """
-
-    def __init__(self, client: YNXClient) -> None:
-        """処理を委譲するクライアントを保持します。
-
-        Args:
-            client (YNXClient): 設定値とサービスAPIを提供するクライアント。
-        """
-        self._owner = client
-
-    @staticmethod
-    def _integer(
-        config: dict[str, object],
-        name: str,
-        override: int | None,
-        required: bool,
-    ) -> int | None:
-        """整数設定をYAMLまたは呼び出し時の上書きから取得します。
-
-        Args:
-            config (dict[str, object]): ロボット位置変数のYAML設定。
-
-            name (str): 取得する整数設定のキー。
-
-            override (int | None): 呼び出し時の上書き値。Noneの場合はYAML設定を使います。
-
-            required (bool): 値が未設定の場合にエラーとするかどうか。
-
-        Returns:
-            int | None: 検証済みの整数値。任意設定が未指定の場合はNoneです。
-        """
-        value = config.get(name) if override is None else override
-        if value is None:
-            if required:
-                raise YNXError(
-                    f"robot_pos_variable.{name} が未設定です。YAMLまたは引数で設定してください"
-                )
-            return None
-        try:
-            _int32(value, name)
-        except YNXValidationError as exc:
-            if override is not None:
-                raise
-            raise YNXError(
-                f"robot_pos_variable.{name} はint32で指定してください。YAMLを修正してください"
-            ) from exc
-        return cast(int, value)
-
-    @staticmethod
-    def _pose(
-        config: dict[str, object],
-        override: dict[str, str | bool] | None,
-        section="robot_pos_variable",
-    ) -> PosConfig:
-        """YAML設定と呼び出し時の部分上書きから姿勢設定を構築します。
-
-        Args:
-            config (dict[str, object]): ロボット位置変数のYAML設定。
-
-            override (dict[str, str | bool] | None): 姿勢設定の部分上書き。Noneの場合はYAML設定を使います。
-
-        Returns:
-            PosConfig: enum設定と拡張フラグを含む姿勢設定。
-        """
-        source = config.get("pos_config", {})
-        if not isinstance(source, dict) or set(source) - _POS_CONFIG_KEYS:
-            raise YNXError(
-                f"{section}.pos_config は有効な項目のマップで指定してください。YAMLを修正してください"
-            )
-        if override is not None and (
-            not isinstance(override, dict) or set(override) - _POS_CONFIG_KEYS
-        ):
-            raise YNXValidationError("pos_config は有効な項目の辞書で指定してください")
-        overrides = {} if override is None else override
-        result: dict[str, object] = {}
-        for key in _POS_CONFIG_ENUMS.keys() | {"ex1", "ex2"}:
-            from_argument = key in overrides
-            value = overrides[key] if from_argument else source.get(key)
-            error = YNXValidationError if from_argument else YNXError
-            label = (
-                f"pos_config.{key}" if from_argument else f"{section}.pos_config.{key}"
-            )
-            fix = "" if from_argument else "。YAMLまたは引数を修正してください"
-            if key in _POS_CONFIG_ENUMS:
-                enum = _POS_CONFIG_ENUMS[key]
-                if not isinstance(value, str) or value not in enum.__members__:
-                    raise error(f"{label} は有効なenum名で指定してください{fix}")
-                result[key] = enum[value]
-            else:
-                if type(value) is not bool:
-                    raise error(f"{label} はboolで指定してください{fix}")
-                result[key] = value
-        return PosConfig(**cast(_PosConfigValues, result))
-
-    def set(
-        self,
-        no: int,
-        position_type: PositionType,
-        position: list[int] | list[float],
-        tool_no: int | None,
-        frame_aux_no: int | None,
-        aux: float | None,
-        pos_config: dict[str, str | bool] | None,
-        timeout: float | None,
-    ) -> tuple[StatusCode, int | None]:
-        """検証済みのロボット位置設定を変数APIへ書き込みます。
-
-        Args:
-            no (int): 書き込み先の位置変数番号。
-
-            position_type (PositionType): 書き込む座標種別。
-
-            position (list[int] | list[float]): パルス値または直交位置・姿勢のリスト。
-
-            tool_no (int | None): ツール番号の呼び出し時上書き。
-
-            frame_aux_no (int | None): フレーム補助番号の呼び出し時上書き。
-
-            aux (float | None): 冗長軸値の呼び出し時上書き。
-
-            pos_config (dict[str, str | bool] | None): 姿勢設定の呼び出し時部分上書き。
-
-            timeout (float | None): RPCタイムアウト秒数の上書き。
-
-        Returns:
-            tuple[StatusCode, int | None]: 書き込み結果のタプル。
-
-            要素0 (StatusCode): コントローラーが返した結果ステータス。
-
-            要素1 (int | None): 応答timestamp。応答にtimestampがない場合はNoneです。
-        """
-        client = self._owner
-        data, tool, frame = self._prepare(
-            client._robot_pos_config,
-            position_type,
-            position,
-            tool_no,
-            frame_aux_no,
-            aux,
-            pos_config,
-        )
-        call = partial(
-            client.variables_service.set_robot_pos_variable, frame_aux_no=frame
-        )
-        response = client._rpc(
-            "ロボット位置変数設定",
-            call,
-            timeout=timeout,
-            args=(no, position_type, data, tool),
-        )
-        return response.status, response.timestamp
-
-    @staticmethod
-    def _prepare(
-        config, position_type, position, tool_no, frame_aux_no, aux, pos_config
-    ):
-        if not isinstance(config, dict):
-            raise YNXError("robot_pos_variable をYAMLマップで追加してください")
-        tool = _RobotPosOperations._integer(config, "tool_no", tool_no, True)
-        frame = _RobotPosOperations._integer(
-            config, "frame_aux_no", frame_aux_no, position_type == PositionType.USER
-        )
-        data: PulsePos | CartesianPos
-        if position_type == PositionType.PULSE:
-            data = PulsePos(cast(list[int], position))
-        else:
-            value = _redundant_aux(config, None, aux, "robot_pos_variable")
-            data = CartesianPos(
-                cast(list[float], position),
-                value,
-                _RobotPosOperations._pose(config, pos_config),
-            )
-        return data, tool, frame
-
-
-def _redundant_aux(config, override, aux, section):
-    enabled = config.get("use_redundant_axis") if override is None else override
-    if type(enabled) is not bool:
-        error = YNXValidationError if override is not None else YNXError
-        raise error(f"{section}.use_redundant_axis はboolで設定してください")
-    if not enabled and aux is not None:
-        raise YNXValidationError("冗長軸が無効なためauxは指定できません")
-    value = (config.get("aux") if aux is None else aux) if enabled else 0.0
-    if type(value) is not float:
-        error = YNXValidationError if aux is not None else YNXError
-        raise error(
-            "aux はfloatで指定してください。冗長軸使用時はYAMLまたは引数に設定してください"
-        )
-    return value
-
-
-class _IncrementMoveOperations:
-    def __init__(self, client):
-        self._owner = client
-
-    @staticmethod
-    def _setting(config, name, override, validator):
-        value = config.get(name) if override is None else override
-        if value is None:
-            raise YNXError(
-                f"increment_move_set.{name} が未設定です。YAMLまたは引数で設定してください"
-            )
-        try:
-            validator(value, name)
-        except YNXValidationError as exc:
-            if override is not None:
-                raise
-            raise YNXError(
-                f"increment_move_set.{name} が不正です。YAMLを修正してください"
-            ) from exc
-        return value
-
-    @staticmethod
-    def _start_group(value, name):
-        _uint32(value, name)
-        if value > 31:
-            raise YNXValidationError("group_no は0〜31で指定してください")
-
-    def start(self, group_no, task_no, timeout):
-        client = self._owner
-        config = client._increment_move_config
-        if not isinstance(config, dict):
-            if group_no is None:
-                raise YNXError("increment_move_set をYAMLマップで追加してください")
-            config = {}
-        group = self._setting(config, "group_no", group_no, self._start_group)
-        call = partial(client.increment_service.start_increment_move, task_no=task_no)
-        response = client._rpc(
-            "増分移動Start",
-            call,
-            timeout=timeout,
-            unknown_state="移動状態",
-            args=(1 << group,),
-            strict_status=True,
-        )
-        client._increment_move_task_no = response.task_no
-        return response.status, response.timestamp, response.task_no
-
-    def stop(self, timeout):
-        client = self._owner
-        if client._increment_move_task_no is None:
-            raise YNXError("増分移動のタスク番号がありません")
-        response = client._rpc(
-            "増分移動Stop",
-            client.increment_service.stop_increment_move,
-            timeout=timeout,
-            unknown_state="移動状態",
-            args=(client._increment_move_task_no,),
-            strict_status=True,
-        )
-        client._increment_move_task_no = None
-        return response.status, response.timestamp
-
-    def set(
-        self,
-        task_no,
-        position_type,
-        position,
-        group_no,
-        tool_no,
-        operation_timeout,
-        use_redundant_axis,
-        aux,
-        pos_config,
-        frame_aux_no,
-        timeout,
-    ):
-        client = self._owner
-        if task_no is None:
-            task_no = client._increment_move_task_no
-        if task_no is None:
-            raise YNXError("増分移動のタスク番号がありません")
-        config = client._increment_move_config
-        if not isinstance(config, dict):
-            raise YNXError("increment_move_set をYAMLマップで追加してください")
-        group = self._setting(config, "group_no", group_no, _uint32)
-        tool = self._setting(config, "tool_no", tool_no, _uint32)
-        operation = self._setting(
-            config, "operation_timeout", operation_timeout, _increment_int32
-        )
-        if position_type == PositionType.PULSE:
-            data = PulsePos(position)
-        elif position_type == PositionType.ANGLE:
-            data = AxesPos(position)
-        else:
-            value = _redundant_aux(
-                config, use_redundant_axis, aux, "increment_move_set"
-            )
-            data = CartesianPos(
-                position,
-                value,
-                _RobotPosOperations._pose(config, pos_config, "increment_move_set"),
-            )
-        request = IncrementMoveGroup(group, tool, position_type, data, frame_aux_no)
-        response = client._rpc(
-            "増分移動Set",
-            client.increment_service.set_increment_move,
-            timeout=timeout,
-            unknown_state="書き込み結果または移動状態",
-            args=(task_no, operation, [request]),
-            strict_status=True,
-        )
-        return response.status, response.timestamp
-
-
-class _ServoOperations:
-    def __init__(self, client: YNXClient):
-        self._owner = client
-
-    def _wait_remote(self):
-        client = self._owner
-        response = client._rpc("モード取得", client.mode_service.get_mode)
-        if _is_remote(response):
-            return
-        if client._wait is None:
-            raise YNXError(
-                "REMOTEモードではありません",
-                status=response.status,
-                timestamp=response.timestamp,
-            )
-        deadline = time.monotonic() + client._wait
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise YNXError(
-                    "REMOTEモードの待機時間を超過しました",
-                    status=response.status,
-                    timestamp=response.timestamp,
-                )
-            logger.info("REMOTEモードに変更してください")
-            time.sleep(min(client._interval, remaining))
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise YNXError(
-                    "REMOTEモードの待機時間を超過しました",
-                    status=response.status,
-                    timestamp=response.timestamp,
-                )
-            response = client._rpc(
-                "モード取得",
-                client.mode_service.get_mode,
-                timeout=min(client._timeout, remaining),
-            )
-            if time.monotonic() > deadline:
-                raise YNXError(
-                    "REMOTEモードの待機時間を超過しました",
-                    status=response.status,
-                    timestamp=response.timestamp,
-                )
-            if _is_remote(response):
-                return
-
-    def servo_on(self):
-        client = self._owner
-        self._wait_remote()
-        response = client._rpc(
-            "アラーム・エラー取得", client.alarms_service.get_alarm_error
-        )
-        if not isinstance(response.errors, list) or not isinstance(
-            response.alarms, list
-        ):
-            raise YNXError(
-                "アラーム・エラーの応答はリストではありません",
-                status=response.status,
-                timestamp=response.timestamp,
-            )
-        if response.errors or response.alarms:
-            raise YNXError(
-                "アラームまたはエラーが発生しています",
-                status=response.status,
-                timestamp=response.timestamp,
-            )
-        for address, expected in client._conditions.items():
-            response = client._rpc(
-                "IO取得", client.io_service.get_io_status, args=([address],)
-            )
-            if (
-                not isinstance(response.values, list)
-                or len(response.values) != 1
-                or type(response.values[0]) is not int
-            ):
-                raise YNXError(
-                    f"IOアドレス {address} の応答は整数1件ではありません",
-                    status=response.status,
-                    timestamp=response.timestamp,
-                )
-            if response.values[0] != expected:
-                raise YNXError(
-                    f"IOアドレス {address}: 期待値 {expected}、実際の値 {response.values[0]}",
-                    status=response.status,
-                    timestamp=response.timestamp,
-                )
-        response = client._rpc(
-            "サーボON", client.servo_service.power_on_servos, unknown_state=True
-        )
-        return response.status, response.timestamp
-
-    def servo_off(self):
-        client = self._owner
-        response = client._rpc(
-            "サーボOFF", client.servo_service.power_off_servos, unknown_state=True
-        )
-        return response.status, response.timestamp
-
-
-class _JobOperations:
-    def __init__(self, client: YNXClient):
-        self._owner = client
-        self._last_job_start = None
-
-    def start_job(self, job_name, line_no):
-        client = self._owner
-        response = client._rpc(
-            "ジョブ開始", client.jobs_service.start_job, args=(job_name, line_no)
-        )
-        self._last_job_start = time.monotonic()
-        return response.status, response.timestamp
-
-    def wait_job_end(self, task_no, wait_time, timeout):
-        client = self._owner
-        if self._last_job_start is not None:
-            deadline = self._last_job_start + 0.3
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                time.sleep(remaining)
-        try:
-            response = client.jobs_service.wait_for_job_end(
-                task_no, wait_time, timeout=timeout
-            )
-        except YNXTransportError as exc:
-            raise YNXError("ジョブ終了待機 の通信に失敗しました") from exc
-        if response.status.code != 9:
-            _check(response, "ジョブ終了待機")
-        return response.status, response.timestamp
+from ._alarm_operations import _AlarmOperations
+from ._increment_move_operations import _IncrementMoveOperations
+from ._io_operations import _IOOperations
+from ._job_operations import _JobOperations
+from ._robot_pos_operations import (
+    _RobotPosOperations,
+)
+from ._servo_operations import _ServoOperations
+from ._variable_operations import _VariableOperations

@@ -1,5 +1,7 @@
 # AlarmControl API タプル分割代入対応 - 実装完了レポート
 
+> この文書は2026-12-03時点の実装記録です。後続のAPI変更で一部の型・例は現行仕様と異なります。本文に記載した手動確認スクリプトはパッケージ整理により削除済みで、現行の確認手順ではありません。
+
 ## 実装内容
 
 AlarmControl APIの戻り値を分割代入で取得可能にする実装が完了しました。
@@ -116,6 +118,8 @@ logger.info("Status: code=%d, name=%s", status.code, status.name)
 
 ### 3. 実行テスト結果
 
+以下は当時の実行記録です。列挙した手動テストスクリプトは削除済みです。
+
 #### 3.1 test_tuple_unpacking.py
 **目的：** 分割代入（タプルアンパック）の正常な動作確認
 **結果：** ✅ **5/5 合格**
@@ -199,39 +203,12 @@ alarms = response.alarms
 - ✅ ドキュメント：docstring で各型・メソッドを記載
 - ✅ 型注釈：Google style で完全に付与
 
-### 6. 動作確認のための手順（ユーザー向け）
+### 6. 現行の単体テスト
 
-**前提条件：**
-- Python 3.10以上
-- ynx_lib がインストール済みまたはPYTHONPATH に含まれている
-
-**手動確認方法：**
-
-1. **基本的な分割代入テスト**
-   ```bash
-   python test_tuple_unpacking.py
-   ```
-   期待結果：5/5 合格
-
-2. **型チェック確認**
-   ```bash
-   python test_mypy_check.py
-   ```
-   期待結果：3/3 合格
-
-3. **統合テスト**
-   ```bash
-   python test_alarm_simple.py
-   ```
-   期待結果：7/7 合格
-
-4. **実装テストスクリプト**
-   ```bash
-   python src/test_service/alarm_control_check.py
-   ```
-   （実機接続時）
-   - get_alarm_error、clear_alarm_error、set_alarm が実行
-   - ログに status、timestamp、API固有データが分かれて表示
+AlarmControlのレスポンス型と分割代入は、現行の
+`src/test/test_common_response_unit.py`および
+`src/test/test_namedtuple_rpc_unit.py`で検証します。
+この文書に記載した当時の手動テストスクリプトは使用しないでください。
 
 ### 7. 技術的な詳細
 
@@ -275,10 +252,9 @@ alarms = response.alarms
   - src/client/services/alarm_control.py
   - src/client/types/common.py
   - src/test_service/alarm_control_check.py
-- テストスクリプト：
-  - test_tuple_unpacking.py
-  - test_mypy_check.py
-  - test_alarm_simple.py
+- 現行テスト：
+  - src/test/test_common_response_unit.py
+  - src/test/test_namedtuple_rpc_unit.py
 
 ---
 

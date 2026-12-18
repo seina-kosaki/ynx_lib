@@ -151,9 +151,9 @@ def test_invalid_position_data_rejected(api, cartesian, method, rpc, speed, _res
         (PulsePos([True]), None),
         (PulsePos([2**31]), None),
         (PulsePos((1,)), None),
-        (AxesPos([1]), None),
+        (AxesPos([True]), None),
         (replace(cartesian, pos=[1.0]), PositionType.BASE),
-        (replace(cartesian, aux=1), PositionType.BASE),
+        (replace(cartesian, aux=True), PositionType.BASE),
         (replace(cartesian, pos_config=replace(cartesian.pos_config, ex1=1)), PositionType.BASE),
         (replace(cartesian, pos_config=replace(cartesian.pos_config, side=2**31)), PositionType.BASE),
     ]
@@ -169,12 +169,12 @@ def test_linear_speed_oneof_and_numeric_types(api):
         speed = api.stub.SendLinearMotionTarget.call_args.args[0].speed
         assert speed.WhichOneof("speed") == name and getattr(speed, name) == 0.0
     api.stub.SendLinearMotionTarget.reset_mock()
-    for value in (LinearSpeedAttr(), LinearSpeedAttr(1.0, 2.0), LinearSpeedAttr(v=1),
+    for value in (LinearSpeedAttr(), LinearSpeedAttr(1.0, 2.0), LinearSpeedAttr(v="1"),
                   LinearSpeedAttr(v=True), JointSpeedAttr(1.0)):
         with pytest.raises(YNXValidationError):
             api.send_linear_motion_target(0, PulsePos([]), value)
     with pytest.raises(YNXValidationError):
-        api.send_joint_motion_target(0, PulsePos([]), JointSpeedAttr(1))
+        api.send_joint_motion_target(0, PulsePos([]), JointSpeedAttr(True))
     api.stub.SendLinearMotionTarget.assert_not_called()
     api.stub.SendJointMotionTarget.assert_not_called()
     api.send_joint_motion_target(0, PulsePos([]), JointSpeedAttr(float("nan")))
@@ -185,9 +185,9 @@ def test_linear_speed_oneof_and_numeric_types(api):
 @pytest.mark.parametrize("kwargs", [
     {"group_no": True}, {"group_no": 2**31}, {"task_no": 2**31},
     {"tool_no": True}, {"parent_group_no": -(2**31)-1}, {"frame_aux_no": 2**31},
-    {"acc": 19.9}, {"acc": float("nan")}, {"acc": 20}, {"dec": 100.1},
+    {"acc": 19.9}, {"acc": float("nan")}, {"acc": True}, {"dec": 100.1},
     {"relative": 0}, {"blending": BlendingAttr(True, 1.0)},
-    {"blending": BlendingAttr(2**31, 1.0)}, {"blending": BlendingAttr(1, 1)},
+    {"blending": BlendingAttr(2**31, 1.0)}, {"blending": BlendingAttr(1, True)},
     {"operation_timeout": -(2**31)-1}, {"operation_timeout": 268435456},
     {"operation_timeout": True}, {"timeout": True},
 ])

@@ -14,7 +14,12 @@ logger = logging.getLogger(__name__)
 TIMEOUT = 5
 
 
-def main():
+def main() -> int:
+    """モードとセキュリティモードを取得する。
+
+    Returns:
+        int: 成功時は0、中断または処理済みの失敗時は1。
+    """
     setup_logging()
     client = None
     try:

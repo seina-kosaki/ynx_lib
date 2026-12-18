@@ -129,7 +129,7 @@ def test_early_wake_is_rechecked(device):
     ("POSITION_DATA", None),
     ("POSITION_DATA", replace(POSITION, pos=(0.0,) * 6)),
     ("POSITION_DATA", replace(POSITION, pos=[0.0] * 5)),
-    ("POSITION_DATA", replace(POSITION, pos=[0.0] * 5 + [1])),
+    ("POSITION_DATA", replace(POSITION, pos=[0.0] * 5 + [True])),
     ("POSITION_DATA", replace(POSITION, pos=[0.0] * 5 + [float("nan")])),
     ("POSITION_DATA", replace(POSITION, aux=float("inf"))),
     ("POSITION_DATA", replace(POSITION, pos_config=None)),

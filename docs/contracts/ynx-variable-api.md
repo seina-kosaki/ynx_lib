@@ -59,6 +59,8 @@ set_station_pos_variable(no, position, *, timeout=None)
 
 各メソッドは対応するRPC固有Setレスポンスを返す。`position_type`は既存`PositionType`のみで、生の整数は受け付けない。位置入力検証は[TargetControl契約](./ynx-target-control-api.md#位置属性型と検証)に従い、既存`PulsePos`、`CartesianPos`、`PosConfig`を使用する。
 
+直交位置とauxはboolを除くint・floatを受け付け、入力リストを変更せずfloatへ変換する。変換不能な巨大整数は送信前に入力エラーとする。取得応答の型は変更しない。
+
 | RPC | 必須入力とprotobuf対応 | optional |
 |---|---|---|
 | SetRobotPosVariable | `no: int`、`position_type: PositionType`、`position: PulsePos \| CartesianPos`、`tool_no: int`（int32）。PULSEは`pulse: PulsePos`、BASE/ROBOT/USER/TOOLはそれぞれ同名の`CartesianPos` oneof | `frame_aux_no: int \| None = None`（optional int32）。USERでは必須、それ以外は任意。Noneなら未設定 |

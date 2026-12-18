@@ -74,6 +74,8 @@
 
 `position_type`はprotobufの独立フィールドではなく、`IncrementMoveGroupRequest`の`pos` oneofに設定する位置フィールドを選ぶ。対応は`PULSE`→`pulse: PulsePos`、`ANGLE`→`angle: AxesPos`、`BASE`→`base: CartesianPos`、`ROBOT`→`robot: CartesianPos`、`USER`→`user: CartesianPos`とする。`PulsePos.pos`と`AxesPos.pos`をそれぞれ対応するprotobufの`pos`へ渡す。`CartesianPos.pos`の6要素`[x, y, z, rx, ry, rz]`は`Frame.point`と`Frame.orient`へ展開し、`aux`と`pos_config`も対応するprotobufフィールドへ渡す。
 
+角度・直交位置とauxのint/float入力、変換、拒否条件は[TargetControl契約](./ynx-target-control-api.md#位置属性型と検証)に従う。PULSEは従来どおりint32のみ。
+
 位置種別とデータ型が一致しない場合、および位置種別または位置データが未指定の場合は、RPC送信前に`YNXValidationError`とする。ユーザー位置の`frame_aux_no`未指定もRPC送信前に拒否する。その他のフレーム種別で`frame_aux_no`を必須化しない。
 
 `sync`は今回の公開入力に含めず、同期機能は実装しない。
@@ -105,7 +107,7 @@
 
 この節は`YNXClient`から単一制御グループのStart・Set・Stopを呼び出す簡易APIを定める。サーボ操作は自動実行しない。低レベルの`client.increment`契約と複数グループSet機能は変更しない。
 
-`start_increment_move(group_no=None, task_no=None, timeout=None)`は、`group_no`に指定した0〜31のグループのビットをStartに渡す。省略時は`increment_move_set.group_no`を使う。`task_no`は省略時にコントローラーが決定し、指定時はその値を送る。成功応答の`task_no`をインスタンス内に保持し、`(status, timestamp, task_no)`を返す。失敗時は保持値を変更しない。
+`start_increment_move(group_no=None, task_no=None, timeout=None)`は、`group_no`に指定した0〜31のグループのビットをStartに渡す。省略時は共通`robot.group_no`を使う。`task_no`は省略時にコントローラーが決定し、指定時はその値を送る。成功応答の`task_no`をインスタンス内に保持し、`status, timestamp, task_no`のNamedTupleを返す。失敗時は保持値を変更しない。
 
 `stop_increment_move(timeout=None)`は保持した`task_no`でStopし、成功時に保持値を`None`にして`(status, timestamp)`を返す。失敗時は保持値を変更しない。保持値がない場合は`YNXError`とする。
 
@@ -114,11 +116,11 @@ Setの`task_no`は任意のキーワード引数とし、指定時はその値�
 | 公開メソッド | 位置型 | 位置データ |
 |---|---|---|
 | `set_increment_move_pulse` | `PULSE` | `list[int]`（protobuf `int32`の範囲） |
-| `set_increment_move_angle` | `ANGLE` | `list[float]` |
-| `set_increment_move_base` | `BASE` | float 6要素 `[x, y, z, rx, ry, rz]` |
-| `set_increment_move_robot` | `ROBOT` | float 6要素 `[x, y, z, rx, ry, rz]` |
+| `set_increment_move_angle` | `ANGLE` | intまたはfloatのリスト |
+| `set_increment_move_base` | `BASE` | intまたはfloatの6要素 `[x, y, z, rx, ry, rz]` |
+| `set_increment_move_robot` | `ROBOT` | intまたはfloatの6要素 `[x, y, z, rx, ry, rz]` |
 
-各メソッドは`position`（移動量）と任意の`task_no`を受け取る。`position_type`はメソッドごとに決まり、引数には公開しない。各呼び出しで1件の`IncrementMoveGroup`を作り、設定された`group_no`、`tool_no`、`operation_timeout`とともに低レベル`set_increment_move`へ渡す。`USER`はこの簡易APIの対象外。PULSE・ANGLEは低レベルの対応位置型に変換し、BASE・ROBOTは低レベルのCartesian位置型に変換する。
+各メソッドは`position`（移動量）と任意の`task_no`を受け取る。`position_type`はメソッドごとに決まり、引数には公開しない。各呼び出しで1件の`IncrementMoveGroup`を作り、共通設定`robot.group_no`、`robot.tool_no`、API固有設定`increment_move_set.operation_timeout`とともに低レベル`set_increment_move`へ渡す。`USER`はこの簡易APIの対象外。PULSE・ANGLEは低レベルの対応位置型に変換し、BASE・ROBOTは低レベルのCartesian位置型に変換する。
 
 公開シグネチャは次のとおり。`None`の設定上書き値はYAML設定を使い、`timeout=None`は`rpc_timeout_seconds`を使う。
 
@@ -151,15 +153,15 @@ set_increment_move_robot(
 )
 ```
 
-追加するYAML設定は位置変数設定と独立した`increment_move_set`セクションとする。
+共通のロボット設定は`robot`セクション、増分移動固有の設定は`increment_move_set`セクションに分ける。
 
 ```yaml
-increment_move_set:
+robot:
   group_no: 0
   tool_no: 0
-  operation_timeout: 1000
   use_redundant_axis: false
-  aux: 0.0
+  # use_redundant_axisがtrueの場合に設定する
+  # aux: 0.0
   pos_config:
     side: FRONT
     elbow: UPPER
@@ -169,20 +171,24 @@ increment_move_set:
     s180: LESS_THAN_180
     ex1: false
     ex2: false
+increment_move_set:
+  operation_timeout: 1000
 ```
 
-設定は`YNXClient`初期化時に読み込み、メソッドのキーワード引数で呼び出し単位に上書きできる。公開する設定上書き名は`group_no`、`tool_no`、`operation_timeout`、`use_redundant_axis`、`aux`および`pos_config`とする。`pos_config`は辞書による部分上書きを受け付け、残りの項目にはYAML値を使う。`frame_aux_no`は通常指定せず、必要な呼び出しに限り引数で指定する（YAMLには設定しない）。`timeout`はgRPC通信timeoutの呼び出し時上書きであり、未指定なら既存の`rpc_timeout_seconds`を使う。
+設定は`YNXClient`初期化時に読み込み、メソッドのキーワード引数で呼び出し単位に上書きできる。`group_no`、`tool_no`、`use_redundant_axis`、`aux`および`pos_config`は共通`robot`設定を既定値として使う。`operation_timeout`は`increment_move_set`で設定する。`pos_config`は辞書による部分上書きを受け付け、残りの項目には共通YAML値を使う。`frame_aux_no`は共通`robot`設定または必要な呼び出し引数から解決する。`timeout`はgRPC通信timeoutの呼び出し時上書きであり、未指定なら既存の`rpc_timeout_seconds`を使う。
 
-`use_redundant_axis`と`aux`の挙動は既存のロボット位置変数APIに従う。冗長軸を使用しない場合はauxに`0.0`を送り、呼び出し時の`aux`指定は拒否する。冗長軸を使用する場合はYAMLまたは引数のfloat auxを使う。姿勢の既定値は上記の位置変数用`robot_pos_variable.pos_config`と同一とする。PULSEとANGLEには直交位置用の`aux`・`pos_config`を適用しない。`frame_aux_no`は要求に含められるoptional値であり、USERを公開しないことを理由に他の型へ追加必須条件を設けない。
+`use_redundant_axis`と`aux`の挙動はロボット位置変数APIと共通とする。冗長軸を使用しない場合はauxに`0.0`を送り、呼び出し時の`aux`指定は拒否する。冗長軸を使用する場合は共通YAMLまたは引数のfloat auxを使う。姿勢の既定値は共通`robot.pos_config`を使う。PULSEとANGLEには直交位置用の`aux`・`pos_config`を適用しない。`frame_aux_no`は要求に含められるoptional値であり、USERを公開しないことを理由に他の型へ追加必須条件を設けない。
+
+従来の`robot_pos_variable`と`increment_move_set`にある共通キーは移行用フォールバックとして読み取る。共通`robot`値と旧キーが双方にある場合、値が一致すれば受理し、不一致なら初期化時エラーとする。旧セクション同士の同名キーも同様に値の不一致をエラーとする。`pos_config`は項目単位にマージし、同じ項目の不一致はエラーとする。設定値の型・範囲は該当APIの呼び出し時に検証する。共通値の競合は呼び出し時の上書きでは解消しない。
 
 設定不足・不正は初期化時に既存機能を妨げず、該当Setメソッド呼び出し時に`YNXError`で通知する。呼び出し入力の不正は送信前に`YNXValidationError`で通知する。位置データの型・範囲は低レベル契約に従い、PULSE・ANGLEに追加の軸数制限を設けない。BASE・ROBOTは合意済みの6要素を受け付ける。`operation_timeout`は低レベルの`int32`値をそのまま渡し、単位は定めない。
 
-成功時は`(status, timestamp)`を返す。コントローラーの失敗statusと通信失敗は既存中レイヤと同様に`YNXError`で通知する。通信失敗時は書き込み結果または移動状態が不明な可能性を通知する。いずれの失敗も自動再試行しない。
+SetとStopは成功時に`status, timestamp`のNamedTupleを返す。Start・Set・Stopのコントローラー失敗statusと通信失敗は既存中レイヤと同様に`YNXError`で通知する。通信失敗時は書き込み結果または移動状態が不明な可能性を通知する。いずれの失敗も自動再試行しない。
 
 受け入れ条件:
 
 - 実機を使わないモックで4メソッドの位置型、要求データ、低レベルRPC引数と戻り値を確認する。
-- 設定既定値、呼び出し時上書き、`pos_config`部分上書き、入力型・範囲、設定不足・不正時に当該呼び出しだけが失敗することを確認する。
+- 共通設定既定値、呼び出し時上書き、`pos_config`部分上書き、旧YAMLのフォールバックと共通設定競合、入力型・範囲、設定不足・不正時に当該呼び出しだけが失敗することを確認する。
 - 成功、失敗status、通信失敗、通信timeout上書き、および再試行しないことを確認する。
 - Start成功時の番号保持、Setの明示指定と省略時の優先順位、Stop成功時の消去、失敗時の保持および番号なしの場合を確認する。
 - 既存YAMLと低レベルAPIの互換性を保ち、Start・Stop・サーボ操作を自動実行しないことを確認する。

@@ -1,16 +1,17 @@
 import logging
 from copy import deepcopy
+from itertools import pairwise
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 import yaml
 
-from src.client.exceptions import YNXTransportError
-from src.client.types.common import StatusCode
 from src.client import ynx_client
-from src.test_client import increment_move_check as script
-
+from src.client.exceptions import YNXTransportError, YNXValidationError
+from src.client.services.servo_power_control import PowerOnServosResponse
+from src.client.types.common import StatusCode
+from src.test_client.workflows import increment_move_workflow_check as script
 
 OK = StatusCode(1, "SUCCESS")
 BAD = StatusCode(2, "FAILURE")
@@ -30,10 +31,11 @@ def device(tmp_path, monkeypatch, caplog):
     config = {
         "rpc_timeout_seconds": 5,
         "servo": {"remote_poll_interval_seconds": 1, "io_conditions": {80053: 1}},
-        "increment_move_set": {
-            "group_no": 3, "tool_no": 7, "operation_timeout": 1000,
+        "robot": {
+            "group_no": 3, "tool_no": 7,
             "use_redundant_axis": True, "aux": float("inf"), "pos_config": POSE,
         },
+        "increment_move_set": {"operation_timeout": 1000},
     }
     path = tmp_path / "ynx.yaml"
 
@@ -42,8 +44,11 @@ def device(tmp_path, monkeypatch, caplog):
 
     write(config)
     monkeypatch.setattr(script, "CONFIG_PATH", path)
-    monkeypatch.setattr(script, "POSITION_TYPE", "BASE")
-    monkeypatch.setattr(script, "POSITION", [0.1] * 6)
+    monkeypatch.setattr(script, "PULSE_POSITION", [1, -2], raising=False)
+    monkeypatch.setattr(script, "ANGLE_POSITION", [0.1, -0.1], raising=False)
+    monkeypatch.setattr(script, "BASE_POSITION", [0.1] * 6, raising=False)
+    monkeypatch.setattr(script, "ROBOT_POSITION", [0.2] * 6, raising=False)
+    monkeypatch.setattr(script, "MOVE_TYPE", "PULSE", raising=False)
     monkeypatch.setattr(script, "setup_logging", Mock())
     caplog.set_level(logging.INFO)
     trace = []
@@ -68,7 +73,7 @@ def device(tmp_path, monkeypatch, caplog):
         alarms=SimpleNamespace(get_alarm_error=operation("alarms", response(errors=[], alarms=[]))),
         io=SimpleNamespace(get_io_status=operation("io", response(values=[1]))),
         servo=SimpleNamespace(
-            power_on_servos=operation("on", response()),
+            power_on_servos=operation("on", PowerOnServosResponse(OK, 123)),
             power_off_servos=operation("off", response()),
         ),
         increment=SimpleNamespace(
@@ -91,28 +96,41 @@ def names(device):
     return [entry[0] for entry in device.trace]
 
 
-@pytest.mark.parametrize("kind,position", [
-    ("PULSE", [1, -2]), ("ANGLE", [0.1, -0.2]),
-    ("BASE", [0.1] * 6), ("ROBOT", [0.2] * 6),
-])
+def test_required_inputs_are_typed_without_defaults():
+    for name, annotation in (
+        ("MOVE_TYPE", str),
+        ("PULSE_POSITION", list[int]),
+        ("ANGLE_POSITION", list[float]),
+        ("BASE_POSITION", list[float]),
+        ("ROBOT_POSITION", list[float]),
+    ):
+        assert script.__annotations__[name] == annotation
+        assert not hasattr(script, name)
+
+
 @pytest.mark.parametrize("group", [0, 31])
-def test_success_and_snapshot(device, caplog, kind, position, group):
+@pytest.mark.parametrize(
+    "move_type,position_type,position",
+    [
+        ("PULSE", "PULSE", [1, -2]),
+        ("ANGLE", "ANGLE", [0.1, -0.1]),
+        ("BASE", "BASE", [0.1] * 6),
+        ("ROBOT", "ROBOT", [0.2] * 6),
+    ],
+)
+def test_success_and_public_api_calls(
+    device, caplog, group, move_type, position_type, position
+):
     config = deepcopy(device.config)
-    config["increment_move_set"]["group_no"] = group
+    config["robot"]["group_no"] = group
     device.write(config)
-    device.monkeypatch.setattr(script, "POSITION_TYPE", kind)
-    device.monkeypatch.setattr(script, "POSITION", position)
-    original = script.YNXClient._from_config
-
-    def swap_after_validation(snapshot):
-        changed = deepcopy(config)
-        changed["increment_move_set"]["group_no"] = 9
-        device.write(changed)
-        return original(snapshot)
-
-    device.monkeypatch.setattr(script.YNXClient, "_from_config", swap_after_validation)
+    device.monkeypatch.setattr(script, "MOVE_TYPE", move_type)
     assert script.main() == 0
-    assert names(device) == ["mode", "alarms", "io", "on", "start"] + ["set"] * 10 + ["stop", "off", "close"]
+    assert names(device) == (
+        ["mode", "alarms", "io", "on", "start"]
+        + ["set"] * 10
+        + ["stop", "off", "close"]
+    )
     start = device.trace[4]
     assert start[1] == (1 << group,)
     assert start[2] == {"task_no": None, "timeout": 5}
@@ -120,47 +138,128 @@ def test_success_and_snapshot(device, caplog, kind, position, group):
     for _, args, kwargs, _ in sets:
         assert args[0:2] == (42, 1000)
         assert args[2][0].group_no == group
-        assert args[2][0].position_type.name == kind
+        assert args[2][0].position_type.name == position_type
         assert args[2][0].position_data.pos == position
         assert kwargs["timeout"] == 5
-    assert all(b[3] - a[3] >= 0.004 for a, b in zip(sets, sets[1:]))
+    assert all(b[3] - a[3] >= 0.004 for a, b in pairwise(sets))
     assert device.trace[-3][1:3] == ((42,), {"timeout": 5})
     assert "timestamp=123" in caplog.text
 
 
-@pytest.mark.parametrize("kind,position", [
-    (None, None), ("INVALID", [0.0] * 6), ("PULSE", None),
-    ("PULSE", [True]), ("PULSE", [2**31]), ("ANGLE", [1]),
-    ("ANGLE", [float("inf")]), ("BASE", [0.0] * 5),
-    ("ROBOT", [0.0] * 5 + [float("nan")]),
-])
-def test_invalid_position_before_connection(device, kind, position):
-    device.monkeypatch.setattr(script, "POSITION_TYPE", kind)
-    device.monkeypatch.setattr(script, "POSITION", position)
+def test_invalid_move_type_stops_before_client_creation(device, caplog):
+    device.monkeypatch.setattr(script, "MOVE_TYPE", "UNKNOWN")
     assert script.main() == 1
     device.factory.assert_not_called()
+    assert "移動種別 'UNKNOWN' が不正です" in caplog.text
 
 
-@pytest.mark.parametrize("change", [
-    {"group_no": None}, {"group_no": True}, {"group_no": -1},
-    {"group_no": 32}, {"tool_no": -1}, {"operation_timeout": True},
-    {"use_redundant_axis": "yes"}, {"aux": 1}, {"pos_config": {}},
-])
-def test_invalid_selected_yaml_before_connection(device, change):
-    config = deepcopy(device.config)
-    config["increment_move_set"].update(change)
-    device.write(config)
+def test_unset_move_type_stops_before_client_creation(device, caplog):
+    device.monkeypatch.delattr(script, "MOVE_TYPE")
     assert script.main() == 1
     device.factory.assert_not_called()
+    assert "設備入力 MOVE_TYPE が未設定" in caplog.text
 
 
-def test_pulse_ignores_cartesian_settings(device):
+def test_returned_failure_statuses_do_not_skip_selected_api_checks(device):
+    client = Mock()
+    client.servo_on.return_value = (BAD, 10)
+    client.start_increment_move.return_value = (BAD, 11, 42)
+    client.set_increment_move_pulse.return_value = (BAD, 12)
+    client.set_increment_move_angle.return_value = (OK, 13)
+    client.set_increment_move_base.return_value = (OK, 14)
+    client.set_increment_move_robot.return_value = (OK, 15)
+    client.stop_increment_move.return_value = (OK, 16)
+    client.servo_off.return_value = (OK, 17)
+    device.monkeypatch.setattr(script, "YNXClient", Mock(return_value=client))
+
+    assert script.main() == 1
+
+    assert client.servo_on.call_count == 1
+    assert client.start_increment_move.call_count == 1
+    assert client.set_increment_move_pulse.call_count == 10
+    client.set_increment_move_angle.assert_not_called()
+    client.set_increment_move_base.assert_not_called()
+    client.set_increment_move_robot.assert_not_called()
+    assert client.stop_increment_move.call_count == 1
+    assert client.servo_off.call_count == 1
+    client.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize("move_type,name", [
+    ("PULSE", "PULSE_POSITION"),
+    ("ANGLE", "ANGLE_POSITION"),
+    ("BASE", "BASE_POSITION"),
+    ("ROBOT", "ROBOT_POSITION"),
+])
+def test_unset_selected_position_is_not_given_a_dangerous_default(
+    device, caplog, move_type, name
+):
+    device.monkeypatch.setattr(script, "MOVE_TYPE", move_type)
+    device.monkeypatch.delattr(script, name)
+    assert script.main() == 1
+    device.factory.assert_not_called()
+    assert f"設備入力 {name} が未設定" in caplog.text
+
+
+@pytest.mark.parametrize("move_type,name,method", [
+    ("PULSE", "PULSE_POSITION", "set_increment_move_pulse"),
+    ("ANGLE", "ANGLE_POSITION", "set_increment_move_angle"),
+    ("BASE", "BASE_POSITION", "set_increment_move_base"),
+    ("ROBOT", "ROBOT_POSITION", "set_increment_move_robot"),
+])
+def test_selected_position_is_passed_to_public_api_without_validation(
+    device, move_type, name, method
+):
+    device.monkeypatch.setattr(script, "MOVE_TYPE", move_type)
+    device.monkeypatch.setattr(script, name, None)
+    client = Mock()
+    client.servo_on.return_value = (OK, 1)
+    client.start_increment_move.return_value = (OK, 2, 42)
+    for api in ("set_increment_move_pulse", "set_increment_move_angle",
+                "set_increment_move_base", "set_increment_move_robot",
+                "stop_increment_move", "servo_off"):
+        getattr(client, api).return_value = (OK, 3)
+    getattr(client, method).side_effect = YNXValidationError("invalid input")
+    device.monkeypatch.setattr(script, "YNXClient", Mock(return_value=client))
+
+    assert script.main() == 1
+    getattr(client, method).assert_called_once_with(None)
+    client.stop_increment_move.assert_called_once_with()
+    client.servo_off.assert_called_once_with()
+    client.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize("section,change", [
+    ("robot", {"group_no": None}), ("robot", {"group_no": True}),
+    ("robot", {"group_no": -1}), ("robot", {"group_no": 32}),
+    ("robot", {"tool_no": -1}), ("increment_move_set", {"operation_timeout": True}),
+    ("robot", {"use_redundant_axis": "yes"}), ("robot", {"aux": True}),
+    ("robot", {"pos_config": {}}),
+])
+def test_yaml_validation_is_delegated_to_public_api(device, section, change):
     config = deepcopy(device.config)
-    config["increment_move_set"].update({"use_redundant_axis": None, "pos_config": {}})
+    config[section].update(change)
     device.write(config)
-    device.monkeypatch.setattr(script, "POSITION_TYPE", "PULSE")
-    device.monkeypatch.setattr(script, "POSITION", [])
-    assert script.main() == 0
+    if "robot" in config and any(
+        name in change for name in ("use_redundant_axis", "aux", "pos_config")
+    ):
+        device.monkeypatch.setattr(script, "MOVE_TYPE", "ROBOT")
+    assert script.main() == 1
+    device.factory.assert_called_once()
+    device.rcs.servo.power_off_servos.assert_called_once()
+    device.rcs.close.assert_called_once()
+
+
+def test_selected_set_validation_error_keeps_cleanup(device):
+    config = deepcopy(device.config)
+    config["robot"].update({"use_redundant_axis": None, "pos_config": {}})
+    device.write(config)
+    device.monkeypatch.setattr(script, "MOVE_TYPE", "BASE")
+    assert script.main() == 1
+    assert device.rcs.increment.set_increment_move.call_count == 0
+    device.rcs.increment.stop_increment_move.assert_called_once()
+    device.rcs.servo.power_off_servos.assert_called_once()
+    device.rcs.close.assert_called_once()
 
 
 @pytest.mark.parametrize("where,value", [
@@ -217,7 +316,7 @@ def test_real_client_transport_failure_logs_safe_reason(device, caplog):
 
 def test_real_client_servo_on_failure_logs_reason_and_response(device, caplog):
     device.rcs.servo.power_on_servos.side_effect = None
-    device.rcs.servo.power_on_servos.return_value = response(BAD)
+    device.rcs.servo.power_on_servos.return_value = PowerOnServosResponse(BAD, 123)
     assert script.main() == 1
     assert "サーボONが成功しませんでした。" in caplog.text
     assert f"status={BAD!r} timestamp=123" in caplog.text
@@ -239,39 +338,17 @@ def test_real_client_servo_off_transport_failure_logs_safe_reason(device, caplog
     device.rcs.close.assert_called_once()
 
 
-def test_real_client_setting_failure_logs_reason(device, caplog):
-    original = script.YNXClient._from_config
-
-    def invalidate_after_validation(config):
-        client = original(config)
-        start = client.start_increment_move
-
-        def invalidate_after_start(*args, **kwargs):
-            result = start(*args, **kwargs)
-            client._increment_move_config = dict(client._increment_move_config, group_no=-1)
-            return result
-
-        client.start_increment_move = invalidate_after_start
-        return client
-
-    device.monkeypatch.setattr(script.YNXClient, "_from_config", invalidate_after_validation)
-    assert script.main() == 1
-    assert "increment_move_set.group_no が不正です。YAMLを修正してください" in caplog.text
-    assert "status=None timestamp=None" in caplog.text
-    device.rcs.increment.set_increment_move.assert_not_called()
-    device.rcs.increment.stop_increment_move.assert_called_once()
-    device.rcs.servo.power_off_servos.assert_called_once()
-    device.rcs.close.assert_called_once()
-
-
-def test_initial_validation_ynx_error_logs_reason_and_metadata(device, caplog):
+def test_public_api_validation_error_logs_reason_and_metadata(device, caplog):
     config = deepcopy(device.config)
-    config["increment_move_set"]["group_no"] = -1
+    config["robot"]["group_no"] = -1
     device.write(config)
     assert script.main() == 1
-    assert "increment_move_set.group_no が不正です。YAMLを修正してください" in caplog.text
+    assert "robot.group_no が不正です。YAMLを修正してください" in caplog.text
     assert "status=None timestamp=None" in caplog.text
-    device.factory.assert_not_called()
+    device.factory.assert_called_once()
+    device.rcs.servo.power_on_servos.assert_called_once()
+    device.rcs.servo.power_off_servos.assert_called_once()
+    device.rcs.close.assert_called_once()
 
 
 @pytest.mark.parametrize("where", ["mode", "alarms", "io"])
@@ -289,7 +366,10 @@ def test_guard_failure_has_no_servo_operations(device, where, kind):
     else:
         mock.side_effect = KeyboardInterrupt()
     assert script.main() == 1
-    assert "on" not in names(device) and "off" not in names(device)
+    if kind == "interrupt":
+        assert "on" not in names(device) and names(device).count("off") == 1
+    else:
+        assert "on" not in names(device) and "off" not in names(device)
     device.rcs.close.assert_called_once()
 
 
@@ -298,7 +378,7 @@ def test_on_request_boundary(device, caplog, kind, off):
     on = device.rcs.servo.power_on_servos
     if kind == "status":
         on.side_effect = None
-        on.return_value = response(BAD)
+        on.return_value = PowerOnServosResponse(BAD, 123)
     elif kind == "transport":
         on.side_effect = YNXTransportError("private", api_name="test", grpc_status_name=None,
                                            grpc_status_code=None, details=None)
@@ -396,8 +476,13 @@ def test_bool_status_is_not_success(device, where):
     }[where]
     mock.side_effect = None
     status = StatusCode(True, "not integer")
-    mock.return_value = response(status, task_no=42) if where == "start" else response(status)
+    if where == "on":
+        mock.return_value = PowerOnServosResponse(status, 123)
+    else:
+        mock.return_value = response(status, task_no=42) if where == "start" else response(status)
     assert script.main() == 1
-    assert servo.power_off_servos.call_count == (0 if where == "on" else 1)
-    assert increment.stop_increment_move.call_count == (0 if where in ("on", "start") else 1)
+    assert servo.power_off_servos.call_count == 1
+    assert increment.stop_increment_move.call_count == (
+        1 if where == "on" or where in ("set", "stop", "off") else 0
+    )
     device.rcs.close.assert_called_once()

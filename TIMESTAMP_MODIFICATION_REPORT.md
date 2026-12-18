@@ -1,5 +1,7 @@
 # Timestamp型廃止・timestamp をint|None に修正 - 実装レポート
 
+> この文書は変更当時の記録です。記載されている整合性確認スクリプトはパッケージ整理により削除済みです。
+
 ## 実装日時
 2026-12-03
 
@@ -173,21 +175,11 @@ ruff check src/client/types/common.py src/client/services/alarm_control.py
 ### なし
 現在、既知の制約や制限事項はありません。すべての変更が実装済みです。
 
-## テスト実行手順（自動テスト）
+## 現行の確認先
 
-### ファイルの整合性確認スクリプト
-```bash
-cd /work/ynx_lib
-python test_timestamp_int_modification.py
-```
-
-**実行結果：**
-- ✅ common.py から Timestamp クラスが削除されたことを確認
-- ✅ alarm_control.py が Timestamp をインポートしていないことを確認
-- ✅ _alarm_timestamp 関数が int | None を返すことを確認
-- ✅ alarm_control_check.py が timestamp を int | None として扱うことを確認
-- ✅ レスポンスクラスに __iter__ メソッドがあることを確認
-- ✅ ドキュメントが Timestamp 型廃止と timestamp: int | None を記載していることを確認
+Timestamp廃止とレスポンスの型・分割代入は、
+`src/test/test_common_response_unit.py`および
+`src/test/test_namedtuple_rpc_unit.py`を参照してください。
 
 ## 次のステップ
 

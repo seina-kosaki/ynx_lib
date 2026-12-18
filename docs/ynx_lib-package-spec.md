@@ -13,17 +13,21 @@ YNXコントローラーを操作するPythonライブラリ `ynx_lib` をwheel�
 
 ## 今回の中レイヤ
 
-今回の対象は、`YNXClient`の初期化、実装済み11サービスへの直接アクセス、サーボON/OFF、ジョブ開始・完了待ち、ロボット位置変数の書き込み、および増分移動の単一制御グループSet簡易APIとする。
+今回の対象は、`YNXClient`の既存機能に加え、Alarm・IO・VariableおよびMonitorの中レイヤ拡張、既存メソッドの改名と戻り値の統一、および既存実機確認スクリプトの追従改修とする。Monitorの全14操作と設定は[Monitor中レイヤ契約](./contracts/ynx-lib-api.md#monitor位置トルクの取得監視)に従う。実機操作の実行は含まない。
 使用方法、YAML設定、事前確認、戻り値と受け入れ条件は[Python API共通契約](./contracts/ynx-lib-api.md#今回のynxclient中レイヤ)に従う。ジョブ開始・完了待ちの公開API契約は[ジョブ開始・完了待ち](./contracts/ynx-lib-api.md#ジョブ開始完了待ち)を参照する。
 増分移動Set簡易APIの詳細は[IncrementMove API契約](./contracts/ynx-increment-move-api.md#ynxclient増分移動set簡易api)を参照する。低レベルIncrementMove APIと複数グループSetの契約は同契約書の既存定義に従う。
 中レイヤ自体は低レイヤのAPIと契約を変更しない。別途合意した位置取得応答の変更は[応答設計仕様](./low-level-response-interface-spec.md)および[Monitor](./contracts/ynx-monitor-api.md)・[Variable](./contracts/ynx-variable-api.md)契約に従う。
 
-その他の中レイヤ機能と共有メモリは今回の対象外とする。
-`rc_manager.py`と`rc_variable.py`は最終的に削除し、旧APIとの互換性は設けないが、今回の中レイヤ実装だけで直ちに削除することは要求しない。
+`YNXClient`はファサードとして機能別責務へ委譲し、公開操作は`client.method(...)`形式とする。共有接続と既存の`*_service`属性を維持し、機能別namespaceは追加しない。BasePos・StationPosおよびAlarmのset操作は中レイヤに追加せず、低レイヤは引き続き利用できる。公開名の変更は破壊的変更であり、対象と移行先は[中レイヤAPIガイド](./mid-level-api.md)を参照する。
 
-今後の中レイヤ公開メソッドの戻り値の型と型補完は[Python API共通契約](./contracts/ynx-lib-api.md#中レイヤ公開メソッドの型補完)に従う。
+その他の中レイヤ機能と共有メモリは今回の対象外とする。
+パッケージ化にあたり、`rc_manager.py`と`rc_variable.py`を削除し、旧APIとの互換性は設けない。
+
+中レイヤのNamedTuple戻り値、失敗statusの扱いと型補完は[Python API共通契約](./contracts/ynx-lib-api.md#中レイヤ公開メソッドの型補完)に従う。
 
 今後、中レイヤに機能を追加する際は責務ごとにクラスを分け、`YNXClient`で接続を共有する既存構成と、サーボ・ジョブの内部責務分割を維持する。責務の切り分けが不明な場合は実装前にユーザーへ確認する。関数ごとのクラス化や新しい外部APIの追加を一律に求めない。
+
+既存および今後の実機確認スクリプトは、中レイヤ公開APIだけを使い、サービス確認とワークフロー確認を分離する。`main`での直接API呼び出し、入力検証の委譲、直接分割代入、Pylance型補完、失敗statusと例外の扱い、後始末・検証方法は[サービス実機確認スクリプト仕様](./service-device-check-spec.md#srctest_client確認スクリプト共通規約)に従う。
 
 ## パッケージ要件
 
@@ -71,7 +75,7 @@ client = RCSClient()
 これらは対応するメソッドの仕様に応じて必須またはoptionalの引数として指定する。
 
 ```python
-position = client.monitor.get_cartesian_pos(
+position = rcs_client.monitor.get_cartesian_pos(
    group_no=0,
    tool_no=2,
    pos_type=PositionType.BASE,
@@ -104,19 +108,16 @@ position = client.monitor.get_cartesian_pos(
 パッケージは低レベルサービス層とワークフロー層を併設する。ワークフローは後続工程で提供する。
 
 ```python
-client.variables.get_byte_variable(no=1)
-client.jobs.start_job("MAIN_JOB")
-client.motion.start_motion()
+rcs_client.variables.get_byte_variable(no=1)
+rcs_client.jobs.start_job("MAIN_JOB")
+rcs_client.motion.start_motion()
 ```
 
-後続工程のワークフローの利用イメージ:
+上記のnamespace形式は低レイヤ`RCSClient`のサービスAPIであり、`YNXClient`の公開操作は直下のメソッドである。中レイヤの呼び出し例:
 
 ```python
-client.workflows.jobs.start_and_wait("MAIN_JOB")
-client.workflows.motion.move_linear(
-    position=CartesianPosition(...),
-    speed=100,
-)
+ynx_client.start_job("MAIN_JOB")
+ynx_client.wait_job_end()
 ```
 
 利用者向けの主要属性は次とする。
@@ -378,7 +379,7 @@ protobuf固有のフィールド名は、公開Python引数がより自然な場
 **CartesianPos:**
 - `pos` 属性は常に6要素リスト `[x, y, z, rx, ry, rz]`で提供される。
 - 入力時は protobuf の Frame（Point + Euler）に展開する。
-- `aux` は補助情報（float）。常に設定。
+- `aux` は補助情報。入力はboolを除くintまたはfloatでfloatへ変換し、取得応答はfloat。常に設定。
 - `pos_config` は位置設定。常に設定。
 
 Monitor・Variableの位置取得結果は上記の入力型ではなく直接`position`リストと、対象に応じた`info`を返す。詳細は[応答設計仕様](./low-level-response-interface-spec.md#rpcごとの属性型分割代入順)に従う。
@@ -414,16 +415,6 @@ Monitor・Variableの位置取得結果は上記の入力型ではなく直接`p
 
 ```python
 robot_position = TypedVariable.robot_position(no=90)
-
-position = client.workflows.variables.get(
-    robot_position,
-    tool_no=2,
-)
-client.workflows.variables.set(
-    robot_position,
-    position,
-    tool_no=2,
-)
 ```
 
 次の動作は含めない。
@@ -490,11 +481,11 @@ client.workflows.variables.set(
 
 ```python
 # 反復処理
-for response in client.monitor.get_pulse_stream(group_no=1, rate=50.0):
+for response in rcs_client.monitor.get_pulse_stream(group_no=1, rate=50.0):
     print(response.position)
     
 # with 文での自動終了
-with client.monitor.get_pulse_stream(group_no=1, rate=50.0) as stream:
+with rcs_client.monitor.get_pulse_stream(group_no=1, rate=50.0) as stream:
     for response in stream:
         print(response.position)
         if should_stop:
@@ -574,10 +565,9 @@ protobuf型は`converters/`と内部サービス実装からのみ参照し、�
 
 ## rc_variable.pyとrc_manager.py
 
-`rc_variable.py`は汎用ライブラリへ含めない。
-同ファイルはB/I/P/IN/OUTに限定され、変数名から型を推測し、S/Dなどの型や座標設定へ拡張しにくい。
+旧`rc_variable.py`の`RobotVariables`はB/I/P/IN/OUTに限定され、変数名から型を推測するため、S/Dなどの型や座標設定へ拡張しにくい。この変数管理APIは削除し、汎用ライブラリでは提供しない。
 
-`rc_manager.py`はプロジェクト固有のラップレイヤーとして廃止し、汎用ワークフローへ分解する。
+旧`rc_manager.py`はプロジェクト固有のラップレイヤーであるため削除する。
 利用側でプロジェクト固有の変数定義や制御手順が必要な場合は、利用側のパッケージでラップする。
 
 ## 受け入れ条件

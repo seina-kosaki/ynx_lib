@@ -17,7 +17,12 @@ TIMEOUT = 5
 GROUP_NO = 0
 
 
-def main():
+def main() -> int:
+    """システム情報の各APIを順に実行する。
+
+    Returns:
+        int: 成功時は0、中断または処理済みの失敗時は1。
+    """
     setup_logging()
     client = None
     try:

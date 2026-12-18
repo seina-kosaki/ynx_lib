@@ -46,6 +46,7 @@ gRPC接続・通信・タイムアウト失敗は`YNXTransportError`とする。
 
 `job_name`の形式・長さは資料に定義がないため、Pythonの型が`str`であること以外の制約を追加しない。
 `line_no`の許容範囲は資料に具体的な範囲がないため、クライアントで範囲検証しない。
+整数引数はboolを除くPython整数として検証する。
 コントローラーが`line_no`を検証し、範囲外の場合は`STATUS_LINE_NO_OUTRANGE`を返す。
 
 ### 出力
@@ -76,7 +77,7 @@ gRPC接続・通信・タイムアウト失敗は`YNXTransportError`とする。
 マニュアル由来資料は`wait_time`の範囲を`0～32767`と記載する。
 また、`-1`は無期限待機として扱う。
 クライアントは`-1`または`0～32767`を許可し、それ以外は送信前に
-`YNXValidationError`へする。`-1`以外の負数は許可しない。
+`YNXValidationError`へする。`-1`以外の負数は許可しない。boolは整数として受け付けない。
 
 `timeout`は通信待ち上限を表し、コントローラーへの待ち時間である`wait_time`とは別の引数である。
 
@@ -143,6 +144,7 @@ protobufに定義されたWaitForJobEndの全statusを公開する。
 - `job_name`と`line_no`を型不一致としてRPC送信前に拒否する。
 - `task_no`は必須であり、型不一致をRPC送信前に拒否する。
 - `task_no`の許容範囲は検証せず、コントローラーへ渡す。
+- `task_no`、`line_no`、`wait_time`はboolを除く整数として検証する。
 - `wait_time=-1`または`0～32767`を受け付け、それ以外の負数を含む範囲外を拒否する。
 - `line_no`の範囲は検証せず、コントローラーの`STATUS_LINE_NO_OUTRANGE`を通常レスポンスとして返す。
 - コントローラーstatus失敗は通常レスポンスとして保持する。

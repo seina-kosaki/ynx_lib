@@ -11,7 +11,7 @@ sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "
 from gen import motion_api_pb2, motion_api_pb2_grpc
 
 from ..exceptions import YNXTransportError, YNXValidationError
-from ..types._position_conversion import _position_data
+from ..types._position_conversion import _float_input, _position_data
 from ..types.common import APIResponse, StatusCode
 from ..types.position import AxesPos, CartesianPos, PositionType, PulsePos
 
@@ -155,11 +155,6 @@ def _uint32(value, name):
     _integer(value, name, 0, 2**32 - 1)
 
 
-def _float(value, name):
-    if type(value) is not float:
-        raise YNXValidationError(f"{name} はfloat型で指定してください")
-
-
 def _timeout(value):
     if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
         raise YNXValidationError("timeout は数値またはNoneで指定してください")
@@ -195,15 +190,15 @@ def _speed(speed, joint):
     if joint:
         if not isinstance(speed, JointSpeedAttr):
             raise YNXValidationError("speed はJointSpeedAttr型で指定してください")
-        _float(speed.vj, "speed.vj")
-        return motion_api_pb2.JointSpeedAttr(vj=speed.vj)
+        value = _float_input(speed.vj, "speed.vj")
+        return motion_api_pb2.JointSpeedAttr(vj=value)
     if not isinstance(speed, LinearSpeedAttr):
         raise YNXValidationError("speed はLinearSpeedAttr型で指定してください")
     if (speed.v is None) == (speed.vr is None):
         raise YNXValidationError("speed.v と speed.vr のどちらか一方を指定してください")
     name = "v" if speed.v is not None else "vr"
     value = getattr(speed, name)
-    _float(value, f"speed.{name}")
+    value = _float_input(value, f"speed.{name}")
     return motion_api_pb2.LinearSpeedAttr(**{name: value})
 
 
@@ -231,7 +226,7 @@ def _send_request(request_type, group_no, target, speed, joint, position_type, t
         ("dec", dec, motion_api_pb2.DecAttr),
     ):
         if value is not None:
-            _float(value, name)
+            value = _float_input(value, name)
             if not 20.0 <= value <= 100.0:
                 raise YNXValidationError(f"{name} は20〜100の範囲で指定してください")
             values[name] = message(ratio=value)
@@ -243,8 +238,8 @@ def _send_request(request_type, group_no, target, speed, joint, position_type, t
             raise YNXValidationError("blending.control はBlendingControlまたはint32で指定してください")
         if not -(2**31) <= control < 2**31:
             raise YNXValidationError("blending.control はint32で指定してください")
-        _float(blending.value, "blending.value")
-        values["blending"] = motion_api_pb2.BlendingAttr(control=control, value=blending.value)
+        value = _float_input(blending.value, "blending.value")
+        values["blending"] = motion_api_pb2.BlendingAttr(control=control, value=value)
     if relative is not None:
         if type(relative) is not bool:
             raise YNXValidationError("relative はbool型で指定してください")

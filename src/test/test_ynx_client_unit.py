@@ -15,6 +15,9 @@ from src.client.services.variable import (
     VariableAPI,
 )
 from src.client.types.common import StatusCode
+from src.client.types.position import PositionType
+from src.client.services.realtime_monitor import RealtimeMonitorAPI, RealtimeMonitorStream
+from gen import monitor_api_pb2
 
 
 OK = StatusCode(1, "STATUS_SUCCESS")
@@ -75,6 +78,130 @@ def test_services_returns_close_and_no_implicit_actions(setup_client):
     assert low.servo.power_off_servos.call_count == 2
 
 
+def test_feedback_defaults_overrides_and_single_errors(setup_client):
+    create, low, _, _ = setup_client
+    expected = response()
+    low.monitor.get_feedback_cartesian_pos.return_value = expected
+    client = create("robot:\n  group_no: 2\n  tool_no: 3\n  frame_aux_no: 4\n"
+                    "monitor:\n  pos_type: BASE\n  stream_rate_hz: 30\n")
+    assert client.read_feedback_cartesian_pos() is expected
+    low.monitor.get_feedback_cartesian_pos.assert_called_with(
+        2, 3, PositionType.BASE, frame_aux_no=4, timeout=5
+    )
+    assert client.read_feedback_cartesian_pos(
+        group_no=0, tool_no=1, pos_type=PositionType.USER, frame_aux_no=0, timeout=2
+    ) is expected
+    low.monitor.get_feedback_cartesian_pos.assert_called_with(
+        0, 1, PositionType.USER, frame_aux_no=0, timeout=2
+    )
+    low.monitor.get_feedback_cartesian_pos.return_value = response(status=BAD, timestamp=456)
+    result = client.read_feedback_cartesian_pos()
+    assert (result.status, result.timestamp) == (BAD, 456)
+    low.monitor.get_feedback_cartesian_pos.side_effect = transport_error()
+    with pytest.raises(ynx_client.YNXError) as error:
+        client.read_feedback_cartesian_pos()
+    assert isinstance(error.value.__cause__, YNXTransportError)
+
+
+class FeedbackStream:
+    def __init__(self, fail=False):
+        self.cancel = Mock()
+        self.fail = fail
+
+    def __iter__(self):
+        if self.fail:
+            raise FakeFeedbackError()
+        yield monitor_api_pb2.GetFeedbackCartesianPosStreamResponse(status=2)
+        yield monitor_api_pb2.GetFeedbackCartesianPosStreamResponse(status=1)
+
+
+class FakeFeedbackError(grpc.RpcError):
+    def code(self):
+        return grpc.StatusCode.UNAVAILABLE
+
+    def details(self):
+        return "unavailable"
+
+
+def test_feedback_stream_real_low_level_validation_and_lifecycle(setup_client):
+    create, low, _, _ = setup_client
+    api = object.__new__(RealtimeMonitorAPI)
+    api._stub = Mock()
+    source = FeedbackStream()
+    api._stub.GetFeedbackCartesianPosStream.return_value = source
+    low.monitor = api
+    client = create("robot:\n  group_no: 2\n  tool_no: 3\n"
+                    "monitor:\n  pos_type: BASE\n  stream_rate_hz: 30\n")
+    with client.read_feedback_cartesian_pos_stream() as stream:
+        assert isinstance(stream, RealtimeMonitorStream)
+        assert [item.status.code for item in stream] == [2, 1]
+    source.cancel.assert_called_once()
+    request = api._stub.GetFeedbackCartesianPosStream.call_args.args[0]
+    assert (request.group_no, request.tool_no, request.rate) == (2, 3, 30)
+    assert api._stub.GetFeedbackCartesianPosStream.call_args.kwargs["timeout"] is None
+    source = FeedbackStream()
+    api._stub.GetFeedbackCartesianPosStream.return_value = source
+    stream = client.read_feedback_cartesian_pos_stream(rate=250, timeout=4)
+    assert api._stub.GetFeedbackCartesianPosStream.call_args.kwargs["timeout"] == 4
+    stream.cancel()
+    assert list(stream) == []
+    source.cancel.assert_called_once()
+    with pytest.raises(YNXValidationError):
+        client.read_feedback_cartesian_pos_stream(rate=251)
+    api._stub.GetFeedbackCartesianPosStream.return_value = FeedbackStream(fail=True)
+    with pytest.raises(YNXTransportError):
+        list(client.read_feedback_cartesian_pos_stream())
+
+
+@pytest.mark.parametrize("extra,kwargs", [
+    ("", {}),
+    ("robot:\n  group_no: 0\n  tool_no: 0\n", {}),
+    ("robot:\n  group_no: bad\n  tool_no: 0\nmonitor:\n  pos_type: BASE\n", {}),
+    ("robot:\n  group_no: 0\n  tool_no: 0\nmonitor:\n  pos_type: bad\n", {}),
+    ("robot:\n  group_no: 0\n  tool_no: 0\nmonitor:\n  pos_type: USER\n", {}),
+    ("robot:\n  group_no: 0\n  tool_no: 0\nmonitor:\n  pos_type: BASE\n  stream_rate_hz: null\n", {}),
+])
+def test_feedback_invalid_config_deferred(setup_client, extra, kwargs):
+    create, low, _, _ = setup_client
+    client = create(extra)
+    with pytest.raises(ynx_client.YNXError):
+        client.read_feedback_cartesian_pos_stream(**kwargs)
+    low.monitor.get_feedback_cartesian_pos_stream.assert_not_called()
+
+
+def test_feedback_unrelated_invalid_values_and_default_rate(setup_client):
+    create, low, _, _ = setup_client
+    client = create("robot:\n  group_no: 1\n  tool_no: 2\n"
+                    "  use_redundant_axis: bad\n  pos_config:\n    side: null\n"
+                    "monitor:\n  pos_type: BASE\n")
+    client.read_feedback_cartesian_pos_stream()
+    low.monitor.get_feedback_cartesian_pos_stream.assert_called_once_with(
+        1, 2, PositionType.BASE, 20, frame_aux_no=None, timeout=None
+    )
+
+
+def test_feedback_single_real_low_level_and_explicit_overrides(setup_client):
+    create, low, _, _ = setup_client
+    api = object.__new__(RealtimeMonitorAPI)
+    api._stub = Mock()
+    api._stub.GetFeedbackCartesianPos.return_value = monitor_api_pb2.GetFeedbackCartesianPosResponse(
+        status=1, tool_no=6
+    )
+    low.monitor = api
+    client = create("robot:\n  group_no: invalid\n  tool_no: invalid\n"
+                    "monitor:\n  pos_type: invalid\n  stream_rate_hz: invalid\n")
+    sample = client.read_feedback_cartesian_pos(group_no=-1, tool_no=3, pos_type=PositionType.BASE)
+    assert sample.status.code == 1 and sample.info.tool_no == 6
+    call_args = api._stub.GetFeedbackCartesianPos.call_args
+    assert (call_args.args[0].group_no, call_args.args[0].tool_no, call_args.kwargs["timeout"]) == (-1, 3, 5)
+    api._stub.GetFeedbackCartesianPosStream.return_value = FeedbackStream()
+    client.read_feedback_cartesian_pos_stream(group_no=1, tool_no=2, pos_type=PositionType.BASE, rate=1)
+    with pytest.raises(YNXValidationError):
+        client.read_feedback_cartesian_pos(group_no=1, tool_no=2, pos_type="BASE")
+    with pytest.raises(YNXValidationError):
+        client.read_feedback_cartesian_pos_stream(group_no=1, tool_no=2, pos_type=PositionType.BASE, rate=float("nan"))
+
+
 @pytest.mark.parametrize(("service", "low_method", "low_args", "middle_method", "middle_args"), [
     ("mode", "get_mode", (), "servo_on", ()),
     ("servo", "power_off_servos", (), "servo_off", ()),
@@ -117,6 +244,11 @@ def test_closed_client_preserves_middle_error_conversion(
         rpc.return_value = response(status=BAD, timestamp=456)
     client = create()
     client.close()
+    if operation == "servo_off" and failure == "status":
+        result = client.servo_off()
+        assert (result.status, result.timestamp) == (BAD, 456)
+        rpc.assert_called_once()
+        return
     with pytest.raises(ynx_client.YNXError) as error:
         getattr(client, operation)(*args)
     rpc.assert_called_once()
@@ -302,7 +434,6 @@ def test_bad_io_blocks_servo(setup_client, values):
     ("alarms", "get_alarm_error", {"errors": [], "alarms": []}),
     ("io", "get_io_status", {"values": [1]}),
     ("servo", "power_on_servos", {}),
-    ("servo", "power_off_servos", {}),
 ])
 def test_status_failure_preserved_and_stops(setup_client, service, method, result):
     create, low, _, _ = setup_client
@@ -364,10 +495,10 @@ def test_get_robot_pos_variable_response_timeout_and_no_side_effects(setup_clien
     low.variables.get_robot_pos_variable.return_value = expected
     client = create()
     assert client.variables_service is low.variables
-    assert client.get_robot_pos_variable(7) is expected
-    assert client.get_robot_pos_variable(8, timeout=None) is expected
-    assert client.get_robot_pos_variable(9, timeout=2.5) is expected
-    assert client.get_robot_pos_variable(10) is expected
+    assert client.read_p_value(7) is expected
+    assert client.read_p_value(8, timeout=None) is expected
+    assert client.read_p_value(9, timeout=2.5) is expected
+    assert client.read_p_value(10) is expected
     assert low.variables.mock_calls == [
         call.get_robot_pos_variable(7, timeout=5),
         call.get_robot_pos_variable(8, timeout=5),
@@ -386,10 +517,9 @@ def test_get_robot_pos_variable_failed_status(setup_client):
     low.variables.get_robot_pos_variable.return_value = GetRobotPosVariableResponse(
         BAD, 456, None, RobotUnselectedInfo(None, 0, 0)
     )
-    with pytest.raises(ynx_client.YNXError) as error:
-        create().get_robot_pos_variable(7)
-    assert error.value.status is BAD
-    assert error.value.timestamp == 456
+    result = create().read_p_value(7)
+    assert result.status is BAD
+    assert result.timestamp == 456
     low.variables.get_robot_pos_variable.assert_called_once_with(7, timeout=5)
 
 
@@ -398,7 +528,7 @@ def test_get_robot_pos_variable_transport_cause(setup_client):
     cause = transport_error()
     low.variables.get_robot_pos_variable.side_effect = cause
     with pytest.raises(ynx_client.YNXError) as error:
-        create().get_robot_pos_variable(7)
+        create().read_p_value(7)
     assert error.value.__cause__ is cause
     assert (error.value.status, error.value.timestamp) == (None, None)
     low.variables.get_robot_pos_variable.assert_called_once_with(7, timeout=5)
@@ -412,5 +542,5 @@ def test_get_robot_pos_variable_low_level_validation(setup_client, no, timeout):
     low.variables = api
     client = create()
     with pytest.raises(YNXValidationError):
-        client.get_robot_pos_variable(no, timeout=timeout)
+        client.read_p_value(no, timeout=timeout)
     api.stub.GetRobotPosVariable.assert_not_called()

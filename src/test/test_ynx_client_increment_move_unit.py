@@ -44,6 +44,28 @@ def setup(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("kind,position", [
+    ("angle", [1, 2.5]), ("base", [1, 2.5, 3, 4, 5, 6]),
+    ("robot", [1, 2.5, 3, 4, 5, 6]),
+])
+def test_numeric_position_inputs(setup, kind, position):
+    create, config, low = setup
+    config["robot"].update(use_redundant_axis=True, aux=1)
+    client = create(config)
+    getattr(client, f"set_increment_move_{kind}")(position, task_no=1)
+    data = getattr(low.increment.stub.SetIncrementMove.call_args.args[0].requests[0], kind)
+    if kind == "angle":
+        assert list(data.pos) == [1.0, 2.5]
+    else:
+        assert data.pos.point.x == 1.0 and data.pos.point.y == 2.5 and data.aux == 1.0
+    assert type(position[0]) is int
+    for bad in (True, "1", 10**400):
+        low.increment.stub.SetIncrementMove.reset_mock()
+        with pytest.raises(YNXValidationError):
+            getattr(client, f"set_increment_move_{kind}")([bad] + position[1:], task_no=1)
+        low.increment.stub.SetIncrementMove.assert_not_called()
+
+
+@pytest.mark.parametrize("kind,position", [
     ("pulse", [-(2**31), 2**31 - 1]),
     ("angle", [1.5, -2.0]),
     ("base", [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
@@ -80,7 +102,6 @@ def test_types_defaults_and_single_rpc(setup, kind, position):
 
 def test_overrides_partial_pose_and_config_is_independent(setup):
     create, config, low = setup
-    config["robot_pos_variable"]["tool_no"] = 99
     client = create(config)
     original = deepcopy(client._increment_move_config)
     client.set_increment_move_base(
@@ -116,7 +137,7 @@ def test_unlimited_axis_counts(setup, kind, position):
 
 def test_redundant_axis_overrides_both_directions(setup):
     create, config, low = setup
-    config["increment_move_set"].update(use_redundant_axis=True, aux=3.0)
+    config["robot"].update(use_redundant_axis=True, aux=3.0)
     client = create(config)
     client.set_increment_move_base([0.0] * 6, task_no=1)
     assert low.increment.stub.SetIncrementMove.call_args.args[0].requests[0].base.aux == 3.0
@@ -133,7 +154,8 @@ def test_redundant_axis_overrides_both_directions(setup):
 ])
 def test_optional_frame_and_individual_overrides(setup, kind, position):
     create, config, low = setup
-    config["increment_move_set"].update(group_no=5, tool_no=6, operation_timeout=7)
+    config["robot"].update(group_no=5, tool_no=6)
+    config["increment_move_set"]["operation_timeout"] = 7
     client = create(config)
     getattr(client, f"set_increment_move_{kind}")(position, task_no=1, group_no=0, frame_aux_no=0)
     request = low.increment.stub.SetIncrementMove.call_args.args[0]
@@ -144,11 +166,12 @@ def test_optional_frame_and_individual_overrides(setup, kind, position):
 
 def test_overrides_replace_invalid_yaml_values(setup):
     create, config, low = setup
-    config["increment_move_set"].update(
-        group_no=-1, tool_no=True, operation_timeout=2**31,
+    config["robot"].update(
+        group_no=-1, tool_no=True,
         use_redundant_axis="invalid", aux="invalid",
     )
-    config["increment_move_set"]["pos_config"]["side"] = "invalid"
+    config["increment_move_set"]["operation_timeout"] = 2**31
+    config["robot"]["pos_config"]["side"] = "invalid"
     client = create(config)
     client.set_increment_move_base(
         [0.0] * 6, task_no=1, group_no=1, tool_no=2, operation_timeout=3,
@@ -169,20 +192,20 @@ def test_missing_or_invalid_section_does_not_block_existing_features(setup):
     with pytest.raises(ynx_client.YNXError, match="increment_move_set"):
         client.set_increment_move_pulse([1], task_no=1)
     config["increment_move_set"] = "invalid"
-    client = create(config)
     with pytest.raises(ynx_client.YNXError, match="increment_move_set"):
-        client.set_increment_move_pulse([1], task_no=1)
+        create(config)
     low.increment.stub.SetIncrementMove.assert_not_called()
 
 
 def test_incomplete_settings_can_be_overridden_and_axis_types_ignore_cartesian(setup):
     create, config, low = setup
-    config["increment_move_set"] = {"use_redundant_axis": "invalid", "pos_config": "invalid"}
+    config["robot"] = {"use_redundant_axis": "invalid", "pos_config": {"side": "invalid"}}
+    config["increment_move_set"] = {}
     client = create(config)
     client.set_increment_move_angle([1.0], task_no=1, group_no=0, tool_no=0, operation_timeout=1)
     with pytest.raises(ynx_client.YNXError, match="group_no"):
         client.set_increment_move_angle([1.0], task_no=1)
-    config["increment_move_set"] = {}
+    config["robot"] = {}
     client = create(config)
     pose = dict(side="BACK", elbow="UPPER", flip="NO_FLIP", r180="LESS_THAN_180",
                 t180="LESS_THAN_180", s180="LESS_THAN_180", ex1=False, ex2=False)
@@ -194,12 +217,13 @@ def test_incomplete_settings_can_be_overridden_and_axis_types_ignore_cartesian(s
 @pytest.mark.parametrize("change", [
     {"group_no": -1}, {"group_no": 2**32}, {"tool_no": True},
     {"operation_timeout": 2**31}, {"operation_timeout": -(2**31)-1},
-    {"use_redundant_axis": "false"}, {"use_redundant_axis": True, "aux": 1},
+    {"use_redundant_axis": "false"}, {"use_redundant_axis": True, "aux": True},
     {"pos_config": {"side": "INVALID"}}, {"pos_config": {"unknown": "FRONT"}},
 ])
 def test_invalid_yaml_deferred_to_affected_method(setup, change):
     create, config, low = setup
-    config["increment_move_set"].update(change)
+    section = "increment_move_set" if "operation_timeout" in change else "robot"
+    config[section].update(change)
     client = create(config)
     with pytest.raises(ynx_client.YNXError):
         client.set_increment_move_base([0.0] * 6, task_no=1)
@@ -210,7 +234,7 @@ def test_invalid_yaml_deferred_to_affected_method(setup, change):
     {"group_no": -1}, {"group_no": 2**32}, {"group_no": True},
     {"tool_no": -1}, {"tool_no": 2**32}, {"operation_timeout": 2**31},
     {"operation_timeout": -(2**31)-1}, {"frame_aux_no": -1}, {"frame_aux_no": 2**32},
-    {"use_redundant_axis": 1}, {"use_redundant_axis": True, "aux": 1},
+    {"use_redundant_axis": 1}, {"use_redundant_axis": True, "aux": True},
     {"pos_config": {"side": "INVALID"}}, {"pos_config": {"extra": True}},
     {"pos_config": {"ex1": 1}}, {"pos_config": []}, {"timeout": True},
 ])
@@ -224,8 +248,8 @@ def test_invalid_overrides_rejected_before_rpc(setup, kwargs):
 @pytest.mark.parametrize("kind,task,position", [
     ("pulse", True, [1]), ("pulse", 2**31, [1]), ("pulse", -(2**31)-1, [1]),
     ("pulse", 1, [True]), ("pulse", 1, [2**31]), ("pulse", 1, [-(2**31)-1]),
-    ("pulse", 1, (1,)), ("angle", 1, [1]), ("angle", 1, [True]),
-    ("base", 1, [0.0] * 5), ("robot", 1, [0.0] * 5 + [1]),
+    ("pulse", 1, (1,)), ("angle", 1, ["1"]), ("angle", 1, [True]),
+    ("base", 1, [0.0] * 5), ("robot", 1, [0.0] * 5 + ["1"]),
 ])
 def test_invalid_inputs_rejected_before_rpc(setup, kind, task, position):
     create, _, low = setup
@@ -278,6 +302,22 @@ def test_group_type_before_low_level_conversion(setup):
     )
 
 
+def test_shared_frame_and_group_and_invalid_unrelated_config(setup):
+    create, config, low = setup
+    config["robot"].update(group_no=3, frame_aux_no=7, use_redundant_axis="bad")
+    client = create(config)
+    client.start_increment_move()
+    assert low.increment.stub.StartIncrementMove.call_args.args[0].control_group_bit == 8
+    client.set_increment_move_pulse([1])
+    item = low.increment.stub.SetIncrementMove.call_args.args[0].requests[0]
+    assert item.frame_aux_no == 7
+    client.set_increment_move_angle([1.0], frame_aux_no=9)
+    item = low.increment.stub.SetIncrementMove.call_args.args[0].requests[0]
+    assert item.frame_aux_no == 9
+    with pytest.raises(ynx_client.YNXError):
+        client.set_increment_move_base([0.0] * 6)
+
+
 @pytest.mark.parametrize("kind,position", [
     ("pulse", [1]), ("angle", [1.0]),
     ("base", [0.0] * 6), ("robot", [0.0] * 6),
@@ -312,7 +352,7 @@ def test_task_lifecycle_and_override(setup, kind, position):
 @pytest.mark.parametrize("group", [0, 31])
 def test_start_group_and_task_override(setup, group):
     create, config, low = setup
-    config["increment_move_set"]["group_no"] = group
+    config["robot"]["group_no"] = group
     client = create(config)
     client.start_increment_move(task_no=-7, timeout=2.5)
     call = low.increment.stub.StartIncrementMove.call_args
@@ -329,7 +369,7 @@ def test_start_invalid_group_argument_and_yaml(setup, group):
     client = create()
     with pytest.raises(YNXValidationError):
         client.start_increment_move(group_no=group)
-    config["increment_move_set"]["group_no"] = group
+    config["robot"]["group_no"] = group
     with pytest.raises(ynx_client.YNXError):
         create(config).start_increment_move()
     low.increment.stub.StartIncrementMove.assert_not_called()
@@ -337,7 +377,7 @@ def test_start_invalid_group_argument_and_yaml(setup, group):
 
 def test_start_override_without_yaml_and_invalid_arguments(setup):
     create, config, low = setup
-    del config["increment_move_set"]
+    del config["robot"]
     client = create(config)
     with pytest.raises(ynx_client.YNXError):
         client.start_increment_move()

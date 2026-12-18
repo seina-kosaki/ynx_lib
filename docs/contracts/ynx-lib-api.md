@@ -35,6 +35,10 @@ finally:
     client.close()
 ```
 
+アプリケーション起動時に`YNXClient`を一度初期化し、必要な複数階層・機能へ同じインスタンスを渡して共有する。
+生成元（通常はアプリケーションのmainまたは起動管理側）が所有者となり、アプリケーション終了時に一度`close()`する。
+受け取った利用側の各階層はインスタンスを閉じず、個別の`with`ブロックで囲まない。`with`対応は追加しない。
+
 初期化時に設定を検証し、既存の`RCSClient`による接続を管理する。
 初期化時にサーボON、モード変更、アラーム消去などの装置状態を変更する操作は行わない。
 `close()`は複数回呼び出せ、サーボOFFは行わない。終了後の操作に`YNXClient`独自の`_ensure_open`チェックを設けず、低レイヤの挙動と既存の中レイヤエラー変換を変更しない。終了後の呼び出しの成功や特定の例外型は保証しない。
@@ -69,13 +73,52 @@ servo:
   io_conditions:
     80053: 1
   # remote_wait_timeout_seconds: 30
+robot:
+  group_no: 0
+  tool_no: 0
+  # USER / TOOL座標で必要な場合に設定する
+  # frame_aux_no: 0
+  use_redundant_axis: false
+  # use_redundant_axisがtrueの場合に設定する
+  # aux: 0.0
+  pos_config:
+    side: FRONT
+    elbow: UPPER
+    flip: NO_FLIP
+    r180: LESS_THAN_180
+    t180: LESS_THAN_180
+    s180: LESS_THAN_180
+    ex1: false
+    ex2: false
+job:
+  # 各項目は対応するYNXClient引数を省略またはNoneにした場合に使用する値
+  line_no: 0
+  task_no: 0
+  wait_time: -1
+monitor:
+  pos_type: BASE
+  stream_rate_hz: 20
+  unit_type: NM
+io:
+  stream_rate_hz: 20
+variable:
+  stream_rate_hz: 20
+increment_move_set:
+  operation_timeout: 1000
 ```
 
 `rpc_timeout_seconds`は中レイヤRPCの通信timeout、`remote_poll_interval_seconds`はREMOTEモードの再確認間隔であり、いずれも正の秒数とする。`wait_job_end`の既定`timeout=None`は無期限とし、この設定値を適用しない。
+`job`は任意の設定マップである。`job.line_no`、`job.task_no`、`job.wait_time`はそれぞれ`start_job`の開始行番号、`wait_job_end`のタスク番号とコントローラー待ち時間の既定値として使う。各項目を省略した場合、および`job`セクション自体がない従来のYAMLでは、既定値をそれぞれ`0`、`0`、`-1`とする。`job`がマップ以外の場合、またはこれらの値がboolを含む整数以外の場合は、初期化時に設定エラーとして拒否する。`job.wait_time`は低レイヤJobControl契約の許容値（`-1`または`0～32767`）に限り、範囲外も初期化時の設定エラーとして拒否する。`line_no`と`task_no`には整数型を検証するが、低レイヤ契約を超える数値範囲の検証は追加しない。
 `remote_wait_timeout_seconds`は任意の正の秒数で、省略するとREMOTEでない場合に即時エラーとする。待機時間を指定する場合の推奨値は30秒である。
 `io_conditions`はIOアドレスを数値キー、期待する整数値を値とするマップである。アドレスと値は既存の[IO API契約](./ynx-io-api.md)に従って検証する。
 省略または空のマップの場合はIO確認を行わない。
-設定の不足や不正は初期化時に通知する。
+上記の共通・サーボ・ジョブ設定の不足や不正は初期化時に通知する。監視・ロボット設定は以下に従う。
+
+`robot`は任意の共通設定セクションであり、`group_no`、`tool_no`、`frame_aux_no`、`use_redundant_axis`、`aux`、`pos_config`を該当する位置変数・増分移動・監視APIで共有する。`increment_move_set`には増分移動固有の`operation_timeout`のみを置く。`monitor`の設定は[Monitor中レイヤ契約](#monitor位置トルクの取得監視)に従う。
+
+監視設定・`robot`設定は任意とする。設定値を呼び出し時に上書きでき、必須値が設定にも引数にもない場合は該当API呼び出し時に`YNXError`とする。設定キー間の矛盾は初期化時にエラーとし、呼び出し時引数による上書きでは解消しない。設定値の型・範囲は該当API呼び出し時に検証する。`frame_aux_no`と`aux`のYAML値が`null`の場合は未設定として扱い、それ以外の設定値および`pos_config`内の`null`は不正とする。
+
+既存設定との互換性のため、`robot_pos_variable`と`increment_move_set`内にあった共通キーは`robot`のフォールバックとして読み取る。共通キーが新旧双方にあり値が異なる場合、または旧セクション同士で同じキーの値が異なる場合は初期化時にエラーとする。`aux`に限り等しいintとfloatは同値とし、boolは数値とみなさない。他のキーは従来の型と値の一致を要する。`pos_config`は項目単位でマージし、同じ項目の値が異なる場合はエラーとする。新規設定では共通値を`robot`に一度だけ記載する。
 
 ### サーボON/OFF
 
@@ -88,10 +131,10 @@ REMOTEでないと判明してから待機時間を計測し、`logging`でREMOT
 指定時間内にREMOTEにならない場合はエラーとする。
 
 ON後はサーボ状態を維持する。`servo_off()`は利用者が明示的に呼び出し、追加の事前確認を行わずOFFを要求する。
-各操作の成功時は主操作の`status`、`timestamp`をこの順に返し、既存サービスと同様に分割代入できる形式とする。サーボ操作に固有の追加戻り値はない。
+各操作は主操作の`status`、`timestamp`をこの順にNamedTupleで返す。サーボ操作に固有の追加戻り値はない。`servo_off`は失敗statusも返す。
 
 中レイヤのエラーは`YNXError`とし、取得できた場合は`.status`と`.timestamp`から元の応答を確認できるようにする。
-中レイヤで使用したRPCが失敗statusを返した場合は処理を中止する。
+`servo_on`で使用したRPCが失敗statusを返した場合は処理を中止し例外とする。
 既存のMode APIが未定義のモード値を受けて`ValueError`を送出した場合は、その例外をそのまま通知する。
 サーボON/OFF要求中の通信断やtimeoutでは装置状態が不明の可能性を通知し、自動再試行や自動OFFは行わない。
 
@@ -103,23 +146,26 @@ ON後はサーボ状態を維持する。`servo_off()`は利用者が明示的�
 - `close()`を繰り返し呼べること、サーボOFFを行わないこと、および終了後の操作を`YNXClient`独自のチェックで拒否せず、低レイヤの挙動と既存の中レイヤエラー変換を変更しないことを確認する。
 - REMOTE待機の省略・成立・時間切れ、アラーム・エラー、複数IOの一致・不一致・省略、RPC失敗と通信失敗を確認し、条件不成立時にサーボONを要求しない。
 - サーボOFFは明示的に呼び出したときだけ要求し、自動OFFや自動再試行がないことを確認する。
-- ユーザーが設備と周辺の安全を確認した上で、実機でサーボON/OFFを手動確認する。
+- `servo_off`の失敗statusもNamedTupleで返し、通信失敗は例外とすることを確認する。実機操作は自動テストに含めない。
+- 内部責務を別ファイルのクラスへ分割した後も、既存の直下メソッドと`*_service`属性、公開動作を維持し、機能namespaceを追加しないことを確認する。
 
 ### ジョブ開始・完了待ち
 
 `YNXClient`は既存の低レイヤJobControl APIを利用する中レイヤメソッドを提供する。独立したHTTP/APIサーバーやフロントエンドは設けず、公開面はPython APIとする。
+AI開発: No。フロントエンド: No。独立したバックエンド/APIサーバー: No。公開API: Yes（PythonライブラリAPI、Python）。
 
 | 中レイヤメソッド | 低レイヤRPC | 公開シグネチャ |
 |---|---|---|
-| `start_job` | `JobStart` | `start_job(job_name: str, line_no: int = 0) -> tuple[StatusCode, int \| None]` |
-| `wait_job_end` | `WaitForJobEnd` | `wait_job_end(task_no: int, wait_time: int = -1, timeout: float \| None = None) -> tuple[StatusCode, int \| None]` |
+| `start_job` | `JobStart` | `start_job(job_name: str, line_no: int \| None = None)` |
+| `wait_job_end` | `WaitForJobEnd` | `wait_job_end(task_no: int \| None = None, wait_time: int \| None = None, timeout: float \| None = None)` |
 
-両メソッドは成功時に該当RPCの`status`、`timestamp`をこの順に、分割代入可能な型で返す。`start_job`の成功statusはcode `1`。`wait_job_end`はcode `1`と`STATUS_JOB_NOT_BUSY`（code `9`）を通常応答として返す。code `9`は指定ジョブの正常終了を必ずしも保証しない。
-`job_name`、`line_no`、`task_no`、`wait_time`の入力検証と範囲は[低レイヤJobControl API契約](./ynx-job-api.md)に従う。
+両メソッドは通常応答時に該当RPCの`status`、`timestamp`をこの順にNamedTupleで返す。`start_job`の成功statusはcode `1`。`wait_job_end`はcode `1`と`STATUS_JOB_NOT_BUSY`（code `9`）を通常応答として返す。code `9`は指定ジョブの正常終了を必ずしも保証しない。
+`start_job`の`line_no`、`wait_job_end`の`task_no`と`wait_time`は、引数を省略するか`None`を渡した場合に対応するYAML設定を使い、設定も省略されていればそれぞれ`0`、`0`、`-1`を使う。非`None`の明示値はYAML設定に優先する。`line_no`と`task_no`は整数で指定し、低レイヤJobControl契約を超える数値範囲の検証は追加しない。`wait_time`は整数で、`-1`または`0～32767`とする。boolを含む非整数や許容範囲外の明示値は低レイヤ検証規約に従い`YNXValidationError`とする。低レイヤJobControlの`task_no`は引き続き必須である。型・範囲の詳細は[低レイヤJobControl API契約](./ynx-job-api.md)を参照する。
+`job_name`の入力検証は[低レイヤJobControl API契約](./ynx-job-api.md)に従う。
 
 `start_job`のRPC通信timeoutには初期化時に読み込んだYAMLの`rpc_timeout_seconds`を使用する。成功応答を得た後、同じ`YNXClient`を逐次利用して`wait_job_end`を呼ぶ場合、直近の開始成功応答からwait RPCの開始まで少なくとも300ミリ秒を空ける。既に経過した時間を差し引いた残りだけを待ち、300ミリ秒以上経過していれば追加待機しない。成功していない開始呼び出しに対してはこの待機を行わない。
 
-`wait_job_end`の`timeout`はgRPC通信timeoutであり、既定値`None`は無期限を意味する。呼び出し時に値を指定でき、YAMLの`rpc_timeout_seconds`はこのメソッドの既定timeoutには適用しない。コントローラー側の`wait_time`は低レイヤ[JobControl API契約](./ynx-job-api.md#waitforjobend)の引数、既定値および制約をそのまま適用し、gRPC通信timeoutとは別に扱う。
+`wait_job_end`の`timeout`はgRPC通信timeoutであり、既定値`None`は無期限を意味する。呼び出し時に値を指定でき、YAMLの`rpc_timeout_seconds`はこのメソッドの既定timeoutには適用しない。コントローラー側の`wait_time`は低レイヤ[JobControl API契約](./ynx-job-api.md#waitforjobend)の制約に従い、gRPC通信timeoutとは別に扱う。
 
 低レイヤ`jobs_service`を直接呼び出す場合は、300ミリ秒の制御を適用しない。ジョブ開始前の自動完了待ち、サーボON/OFFその他の装置状態操作も行わない。
 
@@ -131,97 +177,127 @@ RPCが成功条件以外のstatusを返した場合と通信失敗の場合は�
 - `start_job`がYAMLの`rpc_timeout_seconds`をRPC timeoutに使うことを確認する。
 - 成功した開始後の待機が最低300ミリ秒であること、既経過時間を差し引いて残りだけ待つこと、300ミリ秒以上経過後は追加待機しないこと、開始失敗時や開始前には待機しないことを確認する。
 - `wait_job_end`の既定`timeout=None`が無期限であること、呼び出し時に指定した通信timeoutと`wait_time`がそれぞれ低レイヤRPCへ渡ること、および`wait_time`が低レイヤ契約に従うことを確認する。
+- `line_no`、`task_no`、`wait_time`を省略または`None`にした場合に対応するYAML設定値が使われ、各設定または`job`設定がない従来YAMLでは`0`、`0`、`-1`が使われること、明示値がYAML値に優先することを確認する。設定値は初期化時に検証し、boolを含む非整数、または`wait_time`の許容範囲外を設定エラーとして拒否する。明示値の不正は低レイヤRPCへ送らず入力エラーにする。`line_no`と`task_no`に低レイヤ契約を超える数値範囲検証を追加せず、低レイヤJobControlの`task_no`が引き続き必須であることも維持する。
 - waitのcode `1`およびcode `9`が通常応答として返り、code `9`をジョブ正常終了の保証として扱わないことを確認する。
 - `start_job`、必要な残時間の待機、wait RPCの順序、低レイヤ`jobs_service`直接呼び出しが待機制御の対象外であること、サーボ操作等を自動実行しないことを確認する。
 - クローズ後のジョブ呼び出しを`YNXClient`独自のチェックで拒否せず、低レイヤの挙動と既存の中レイヤエラー変換を変更しないことを確認する。
 - 戻り値を分割代入し、既存の型補完規約どおり`status`と`timestamp`の型および属性が補完されることを確認する。
 - 利用者による実機手動確認を対象とし、実機通信は自動テストに含めない。
 
-### ロボット位置変数の取得
+### Alarm・IO・変数
 
-目的は、同じ接続の低レイヤを利用してロボット位置変数を読み取ること。対象はPythonの`YNXClient`中レイヤと位置取得関連docstringの修正であり、フロントエンド: No、独立バックエンド/APIサーバー: No、Python API: Yes、AI開発: No、SQL/DB: なし。
+提供側は同じ接続の低レイヤを用い、利用側へフラットなPython APIを提供する。フロントエンド: No、独立バックエンド/APIサーバー: No、PythonライブラリAPI: Yes、AI開発: No、DB変更なし。低レイヤのget/set名と契約は変更しない。
 
-```python
-get_robot_pos_variable(
-    no: int, timeout: float | None = None
-) -> GetRobotPosVariableResponse
-```
+| 中レイヤ操作 | 対応する低レイヤ操作 | 入力と共通属性に続く結果 |
+|---|---|---|
+| `read_alarm_error(timeout=None)` | `alarms_service.get_alarm_error` | `errors: list[ErrorItem]`, `alarms: list[AlarmItem]` |
+| `clear_alarm_error(timeout=None)` | `alarms_service.clear_alarm_error` | 固有結果なし |
+| `read_io_value(addresses, timeout=None)` | `io_service.get_io_status` | intまたはlist[int]をlistに変換し、`values: list[int]`を返す |
+| `read_io_value_stream(addresses, rate=None, timeout=None)` | `io_service.get_io_status_stream` | 同上、各応答を返す |
+| `write_io_value(...)` | `io_service.set_io_status` | 下記2形式を`list[IOWrite]`に変換し、`set_num: int`を返す |
+| `read_b_value`, `read_i_value`, `read_d_value`, `read_r_value`, `read_s_value` | 対応するVariableのGet | `no, timeout=None`、`value`は下表の型 |
+| `read_b_value_stream`, `read_i_value_stream`, `read_d_value_stream`, `read_r_value_stream`, `read_s_value_stream` | 対応するVariableのGetStream | `no, rate=None, timeout=None`、各応答の`value`は下表の型 |
+| `write_b_value`, `write_i_value`, `write_d_value`, `write_r_value`, `write_s_value` | 対応するVariableのSet | `no, value, timeout=None`、固有結果なし |
+| `read_p_value`, `read_p_value_stream` | `variables_service.get_robot_pos_variable`, `get_robot_pos_variable_stream` | それぞれ`no, timeout=None`、`no, rate=None, timeout=None`。結果は`position`、`info` |
+| `write_p_value_pulse`, `write_p_value_base`, `write_p_value_robot`, `write_p_value_user`, `write_p_value_tool` | `variables_service.set_robot_pos_variable` | 位置型別書き込み。引数は[書き込み](#ロボット位置変数の書き込み)に従い、固有結果なし |
 
-座標タイプごとにメソッドを分割せず、この単一のgetterから既存`_rpc`経路を使い、同じ接続の`variables_service.get_robot_pos_variable`に`no`とtimeoutを渡す。`no`の検証と低レイヤの入力検証例外は[Variable API契約](./ynx-variable-api.md#共通入力とエラー)に従う。timeout省略時または`None`時はYNXClient YAMLの`rpc_timeout_seconds`を使用し、数値指定時はその呼び出しのみ上書きする。
+| 略号 | 低レイヤ種別 | 読み取り結果`value`型 |
+|---|---|---|
+| b | Byte | `int` |
+| i | Integer | `int` |
+| d | Double | `int` |
+| r | Real | `float` |
+| s | String | `str` |
 
-成功時は低レイヤの`GetRobotPosVariableResponse`を変更・再構成せず同一オブジェクトのまま返す。属性は`status`、`timestamp`、`position: list[int] | list[float] | None`、`info: RobotCartesianInfo | RobotPulseInfo | RobotUnselectedInfo`。`position_type`、`tool_no`、`frame_aux_no`は`info`内にあり、位置と付加情報の意味・型は[Variable API契約](./ynx-variable-api.md#応答とstatus)に従う。
+IO書き込みは`client.write_io_value(10010, 1)`と`client.write_io_value([(10010, 1), (10011, 0)])`を受け付け、通常のtimeoutも指定できる。アドレスの範囲、件数、値の制約と空リストの扱いは[IO契約](./ynx-io-api.md)に従う。複数取得の値とアドレスの対応順、書き込みの順序・原子性・ロールバックは低レイヤの保証を超えて保証しない。IOアドレスのYAML名対応は設けない。
 
-コントローラーの失敗statusは`YNXError`とし、取得可能な`status`と`timestamp`を保持する。通信失敗は`YNXError`に変換し、元のtransport例外をcauseに保持する。読み取り以外の操作は行わない。低レイヤの直接呼び出しは変更せず、引き続き利用できる。
+各変数の番号・値・rateの型と範囲、P取得の`position`・`info`の型と意味は[Variable契約](./ynx-variable-api.md)に従う。Alarmの応答項目は[Alarm契約](./ynx-alarm-api.md)に従う。BasePos・StationPosとAlarm setの中レイヤは追加しない。
 
-低レイヤ`VariableAPI`のRobotPos・BasePos・StationPosについて、単発とストリームの各NamedTuple応答型のクラスdocstringおよび各Get/Streamメソッドのdocstringを、実際の`status`、`timestamp`、`position`、`info`のフィールドと型に合わせる。`position_type`は`info.position_type`であり、付加データも`info`内にあることを示す。詳細は[Variable API契約](./ynx-variable-api.md#応答とstatus)に従う。低レイヤの変更はdocstringのみとし、動作と公開型は変更しない。
+単一低レイヤ操作はコントローラーの失敗statusも受信した固有データとともに返す。入力・設定は検証し、通信失敗・timeoutで応答が得られない場合は既存中レイヤの通信例外に従い、応答を捏造しない。ストリームの各要素は失敗statusも返し、通信失敗は対応する低レイヤの例外に従う。自動再試行や暗黙の書き込み・操作はしない。
+
+`io.stream_rate_hz`と`variable.stream_rate_hz`を任意のYAML設定とし、各ストリームのrateは明示引数、対応する設定、20Hzの順に適用する。rateの検証は各低レイヤ契約に従い、根拠のない制限を追加しない。両ストリームの`timeout=None`は無期限、通常の単発RPCでは`rpc_timeout_seconds`を使う。既存の`monitor.stream_rate_hz`と監視のtimeout動作は維持する。
 
 受け入れ条件:
 
-- 非実機モックで、同じ接続の低レイヤへの委譲と、正常応答が同一responseオブジェクトとして返ることを確認する。
-- timeoutの省略・`None`時にYAMLの既定値を使用し、明示したtimeoutがその呼び出しのみ適用されることを確認する。
-- 失敗status時の`YNXError`と`status`・`timestamp`の保持、通信失敗時の`YNXError`と元のtransport例外のcause保持、低レイヤ入力検証例外の従来どおりの伝播を確認する。
-- 取得時に読み取り以外の副作用がないことと、低レイヤ直接呼び出しが引き続き利用できることを確認する。
-- 対象の6応答型と6メソッドのdocstringをNamedTuple型定義およびVariable API契約に照合し、フィールド・型・info内の付加情報が一致することを確認する。
-- 実機接続は自動テストに含めない。
+- 非実機モックで全操作の対応RPC・引数、単数・複数IO変換、空リストと低レイヤ境界、型・範囲外、応答属性・型、成功・失敗statusおよび通信失敗を確認する。
+- B/I/D/R/Sの各型とPの全5座標で成功・失敗statusを確認し、P取得の`position`・`info`を保持する。
+- IO・Variable・Monitorの各ストリームで設定値、未設定時20Hz、明示rate優先、無期限timeout、失敗statusを確認する。既存YAMLとサービス属性、低レイヤ契約を維持する。
+- 実機操作は自動テストに含めない。既存実機確認スクリプトを新API名・status判定に追従改修する。実機操作の実行は承認されていない。
+
+<a id="フィードバック直交位置の取得監視"></a>
+### Monitor位置・トルクの取得・監視
+
+`YNXClient`は同じ接続の低レイヤMonitor全7種類をフラットな単発・ストリーム計14メソッドとして提供する。既存のフィードバック直交位置2メソッドのシグネチャと公開動作は維持し、低レイヤは変更しない。
+
+| 中レイヤ単発名（各名に`_stream`を付けたストリームも提供） | 対応低レイヤ名（同様に`_stream`あり） | 応答の固有属性 |
+|---|---|---|
+| `read_pulse` | `get_pulse` | `position: list[int]` |
+| `read_axes_pos` | `get_axes_pos` | `position: list[float]` |
+| `read_cartesian_pos` | `get_cartesian_pos` | `position: list[float]`, `info: MonitorCartesianInfo` |
+| `read_feedback_pulse` | `get_feedback_pulse` | `position: list[int]`。ストリームのみ`info: MonitorFeedbackPulseStreamInfo`も持つ |
+| `read_feedback_axes_pos` | `get_feedback_axes_pos` | `position: list[float]` |
+| `read_feedback_cartesian_pos` | `get_feedback_cartesian_pos` | `position: list[float]`, `info: MonitorCartesianInfo` |
+| `read_feedback_torque` | `get_feedback_torque` | `trq: list[float]` |
+
+全引数はキーワード専用で既定は`None`。パルス・軸は`group_no, timeout`、直交は`group_no, tool_no, pos_type, frame_aux_no, timeout`、トルクは`group_no, unit_type, timeout`を受ける。各ストリームはさらに`rate`を受ける。既存の`read_feedback_cartesian_pos_stream`の引数順は`group_no, tool_no, pos_type, rate, frame_aux_no, timeout`のままとする。
+
+明示値はYAMLより優先する。`group_no`は`robot.group_no`、直交の`tool_no`と`frame_aux_no`は`robot`、`pos_type`は`monitor.pos_type`から解決する。`pos_type`はYAMLでは[PositionType](./ynx-monitor-api.md#positiontypepostype-enum)の名前文字列、引数では同enumまたは対応整数。USER/TOOLでは`frame_aux_no`が必須。ストリームの`rate`は`monitor.stream_rate_hz`、未設定時20Hzとし、型・範囲は[低レイヤ契約](./ynx-monitor-api.md#ストリーム-rpc仕様)に従う。
+
+トルクの`unit_type`はYAMLの`monitor.unit_type`（enum名文字列`NM`、`KGF_CM`、`UNSPECIFIED`）または明示引数（`TorqueUnit`または対応整数）で必須とし、既定値を設けない。実機確認用設定は`NM`とする。旧YAMLにこのキーがなくても非トルクAPIは従来どおり利用でき、トルク利用時に引数でも指定がなければエラー。各操作に関係しない設定は使用・検証しない。
+
+単発の`timeout=None`は`rpc_timeout_seconds`、ストリームの`timeout=None`は無期限。明示timeoutはそのRPCに適用する。各応答は低レイヤのRPC固有NamedTupleを維持し、`status: StatusCode`、`timestamp: int | None`、表の固有属性の順で返す。失敗statusも受信データとともに返す。型と内容の詳細は[応答仕様](../low-level-response-interface-spec.md#realtimemonitor)および[Monitor契約](./ynx-monitor-api.md)に従う。
+
+設定に必要値がなく引数でも補えない場合、または使用する設定値が不正な場合はRPC送信前に`YNXError`、明示引数の不正は低レイヤ規約に従い`YNXValidationError`とする。単発通信失敗は`YNXError`、ストリーム通信失敗は`YNXTransportError`。ストリームは低レイヤの反復、`cancel()`、`with`とstatusの扱いを維持する。自動再試行、サーボ操作、移動指令は行わない。
+
+受け入れ条件:
+
+- 非実機モックで14メソッドすべての低レイヤ呼び分け、YAML値と個別上書き、旧YAML互換、関係しない設定の非使用・非検証を確認する。
+- トルク単位の不足・不正、明示値優先、USER/TOOLのフレーム必須、レート境界、不正引数とRPC送信前エラーを確認する。
+- 各NamedTupleの型・属性・順序、失敗status、通信失敗、単発・ストリームのtimeout、反復・cancel・withを確認する。
+- 実機接続は自動テストに含めず、実機確認は利用者の安全確認後に手動で行う。
 
 ### ロボット位置変数の書き込み
 
-`YNXClient`はロボット位置変数の書き込みを位置タイプごとに提供し、同じ接続の低レイヤ`variables_service.set_robot_pos_variable`へ委譲する。位置タイプの指定は不要。低レイヤAPI自体は変更しない。
+`YNXClient`はロボット位置変数の書き込みを位置タイプごとに提供し、同じ接続の低レイヤ`variables_service.set_robot_pos_variable`へ委譲する。位置タイプの指定は不要。
 
 ```python
-set_robot_pos_pulse(no, position, *, tool_no=None, frame_aux_no=None, timeout=None)
-set_robot_pos_base(no, position, *, tool_no=None, frame_aux_no=None, aux=None, pos_config=None, timeout=None)
-set_robot_pos_robot(no, position, *, tool_no=None, frame_aux_no=None, aux=None, pos_config=None, timeout=None)
-set_robot_pos_user(no, position, *, tool_no=None, frame_aux_no=None, aux=None, pos_config=None, timeout=None)
-set_robot_pos_tool(no, position, *, tool_no=None, frame_aux_no=None, aux=None, pos_config=None, timeout=None)
+write_p_value_pulse(no, position, *, tool_no=None, frame_aux_no=None, timeout=None)
+write_p_value_base(no, position, *, tool_no=None, frame_aux_no=None, use_redundant_axis=None, aux=None, pos_config=None, timeout=None)
+write_p_value_robot(no, position, *, tool_no=None, frame_aux_no=None, use_redundant_axis=None, aux=None, pos_config=None, timeout=None)
+write_p_value_user(no, position, *, tool_no=None, frame_aux_no=None, use_redundant_axis=None, aux=None, pos_config=None, timeout=None)
+write_p_value_tool(no, position, *, tool_no=None, frame_aux_no=None, use_redundant_axis=None, aux=None, pos_config=None, timeout=None)
 ```
 
-`no`はint32、PULSEの`position`はint32のリスト、それ以外は`[x, y, z, rx, ry, rz]`順のfloatのリスト6要素。その他の値域・入力検証は[Variable API契約](./ynx-variable-api.md)に従う。省略または`None`のオプションは設定を使用し、指定値はその呼び出しのみ優先する。`timeout=None`は`rpc_timeout_seconds`を使用する。USERの`frame_aux_no`は設定または引数で必須、それ以外は任意。`tool_no`は必須であり設定または引数から得る。
+`no`はint32、PULSEの`position`はint32のリスト、それ以外は`[x, y, z, rx, ry, rz]`順のintまたはfloatのリスト6要素（混在可、bool不可）。変換とその他の値域・入力検証は[Variable API契約](./ynx-variable-api.md)に従う。省略または`None`のオプションは共通YAML設定を使用し、指定値はその呼び出しのみ優先する。`timeout=None`は`rpc_timeout_seconds`を使用する。USERの`frame_aux_no`は設定または引数で必須、それ以外は任意。`tool_no`は必須であり設定または引数から得る。
 
-追加するYAML設定の例:
+共通の位置設定は`robot` YAMLセクションに定義する（YAML設定節の例を参照）。`use_redundant_axis`は直交位置setterの呼び出し引数でも上書きでき、`None`の場合は共通設定を使う。PULSE setterには`use_redundant_axis`、`aux`、`pos_config`を適用しない。
 
-```yaml
-robot_pos_variable:
-  tool_no: 0
-  # USER座標で必要な場合に設定する
-  # frame_aux_no: 0
-  use_redundant_axis: false
-  # 冗長軸使用時に必要な場合に設定する
-  # aux: 0.0
-  pos_config:
-    side: FRONT
-    elbow: UPPER
-    flip: NO_FLIP
-    r180: LESS_THAN_180
-    t180: LESS_THAN_180
-    s180: LESS_THAN_180
-    ex1: false
-    ex2: false
-```
-
-`frame_aux_no`は省略またはnullで未設定。`use_redundant_axis`はboolで、false時の直交位置には`aux=0.0`を送信し、引数でauxを指定するとエラー。true時はfloatのauxを設定または引数で指定する。メーカー資料はauxを「冗長軸のaux」と説明するが、単位や全機種共通の未使用値は明記していない。
+`frame_aux_no`は省略またはnullで未設定。`use_redundant_axis`はboolで、false時の直交位置には`aux=0.0`を送信し、引数でauxを指定するとエラー。true時はintまたはfloatのauxを設定または引数で指定する。メーカー資料はauxを「冗長軸のaux」と説明するが、単位や全機種共通の未使用値は明記していない。
 
 `pos_config`の前後・肘・反転・180度区分はそれぞれ既存の`PosConfigSide`、`PosConfigElbow`、`PosConfigFlip`、`PosConfigAngle180`の名前文字列とし、`ex1`・`ex2`はbool。呼び出し時は`pos_config={"side": "BACK"}`のように辞書で一部のみ上書きでき、他の項目は設定を使う。未知のキーや不正値は拒否し、設定内容を変更しない。PULSEにはauxおよびpos_configを適用せず、その直交用設定は検証しない。
 
-位置設定セクションがなくても初期化や既存機能は利用できるが、新メソッド呼び出し時には設定追加を求める。セクション内の不足値は対応する引数で補える。設定不足・不正は`YNXError`、呼び出し引数の不正は`YNXValidationError`として送信前に通知する。成功時は`(status, timestamp)`を返し、失敗status・通信失敗は既存中レイヤ同様に`YNXError`とする。
+`robot`セクションがなくても初期化や既存機能は利用できるが、必要値が設定と引数の双方にない場合は該当メソッド呼び出し時に`YNXError`とする。明示的な呼び出し引数の不正は`YNXValidationError`として送信前に通知する。成功・失敗statusとも`status, timestamp`をNamedTupleで返し、通信失敗は`YNXError`とする。従来の`robot_pos_variable`と`increment_move_set`の共通キーは移行用フォールバックとして受け付け、値の競合は初期化時にエラーとする。
 
 サーボ操作、ロボットの移動、変数番号の割当・重複管理は行わない。ツール、ユーザーフレーム、姿勢、冗長軸とauxの設定を設備に合わせ、実機利用前に安全な条件で確認する。
 
 受け入れ条件:
 
-- 非実機テストで5種類の位置タイプと対応する位置データ、設定と各引数の優先順位、姿勢の部分上書き、YAMLが変更されないことを確認する。
+- 非実機テストで5種類の位置タイプと対応する位置データ、共通設定と各引数の優先順位、冗長軸の呼び出し時上書き、姿勢の部分上書き、YAMLが変更されないことを確認する。
 - USERフレームの必須条件、冗長軸の有無とauxの条件、不正値・不足設定で送信されないこと、設定セクションがない既存YAMLで既存機能が使えることを確認する。
 - timeout、成功応答、失敗status・通信エラー、低レイヤ直接利用の互換性を確認する。
 - 実機通信は自動テストに含めず、利用者が設備と周辺の安全を確認して手動確認する。
 
 ## 中レイヤ公開メソッドの型補完
 
-今後の中レイヤ公開メソッドは戻り値の型を具体的に宣言する。`status`、`timestamp`や操作固有値を返す場合、利用側の分割代入後も低レイヤと同様に各値の型・属性を補完できるようにする。`status`は既存の`StatusCode`、`timestamp`は`int | None`、操作固有値は各操作で定めた具体型とする。この規約は新規APIや戻り値の追加、例外仕様の変更を定めない。
+`close()`を除く全中レイヤ操作の応答はNamedTupleとする。ストリームでは各要素に適用する。`status: StatusCode`、`timestamp: int | None`、続いて操作固有結果をそれぞれ直下の独立した名前付き属性とし、その順で分割代入できる。固有結果がなければ2属性のみ、増分移動開始は`task_no: int`も保持する。汎用ラッパーを追加せず、フィードバック位置やP変数の`position`・`info`を維持する。複合処理は主操作の応答と従来の成功条件・処理を維持する。利用側の属性アクセス・分割代入後に具体型と属性を補完できるようにする。
+
+中レイヤの`get_robot_pos_variable`、`set_robot_pos_{pulse,base,robot,user,tool}`、`get_feedback_cartesian_pos[_stream]`はそれぞれ`read_p_value`、`write_p_value_{pulse,base,robot,user,tool}`、`read_feedback_cartesian_pos[_stream]`に置換する破壊的変更であり、旧名は残さない。増分移動の`set_increment_move_*`とサーボ・ジョブ等の操作名は維持する。
 
 ### 受け入れ条件
 
 - `servo_on()`と`servo_off()`の戻り値をそれぞれ分割代入し、VS CodeのPylanceで`status`が`StatusCode`、`timestamp`が`int | None`と表示され、`status.code`と`status.name`が補完されることを確認する。
 - 今後の操作についても、分割代入する各値が上記の型および操作ごとに定めた具体型として表示され、各型の属性が補完されることを確認する。
+- 全対象で属性と分割代入順、ストリーム各要素、P・フィードバック位置、増分開始のtask_noを非実機モックで確認する。
 
 ## 今回のRCSClient統合
 

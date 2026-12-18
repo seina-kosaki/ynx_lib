@@ -21,7 +21,12 @@ TASK_NO = 0
 LINE_NO = 0
 
 
-def main():
+def main() -> int:
+    """事前確認後にジョブを実行し、完了を確認する。
+
+    Returns:
+        int: 成功時は0、中断または失敗時は1。
+    """
     setup_logging()
     logger.warning(
         "実行前にジョブ・タスク、実行中ジョブ、設備周囲の安全を確認してください。"

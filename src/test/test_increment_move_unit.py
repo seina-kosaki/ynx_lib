@@ -215,7 +215,7 @@ def test_invalid_group_and_positions(api, cartesian):
         group(PositionType.PULSE, PulsePos([True])),
         group(PositionType.PULSE, PulsePos([2**31])),
         group(PositionType.PULSE, PulsePos((1,))),
-        group(PositionType.ANGLE, AxesPos([1])),
+        group(PositionType.ANGLE, AxesPos([True])),
         group(PositionType.BASE, replace(cartesian, pos=[1.0])),
         group(PositionType.BASE, replace(cartesian, pos=[1.0] * 5 + [True])),
         group(PositionType.BASE, replace(cartesian, aux="bad")),
